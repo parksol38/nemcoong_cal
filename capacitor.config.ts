@@ -5,7 +5,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
  * 배포된 Next.js(Vercel) URL을 WebView로 엽니다.
  */
 const config: CapacitorConfig = {
-  appId: "com.nemkung.shiftcalendar",
+  appId: "com.nemcoong.todaychuldong",
   appName: "오늘도 출동",
   webDir: "www",
   server: {

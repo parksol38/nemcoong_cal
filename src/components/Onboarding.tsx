@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { useState } from "react";
-import Image from "next/image";
+import { AppIcon } from "@/components/AppIcon";
 import { Check, Copy, Link2, Plus } from "lucide-react";
 import {
   createCalendar,
@@ -10,11 +10,12 @@ import {
 } from "@/lib/api";
 import {
   DEFAULT_SHIFT_PATTERN,
-  SHIFT_PATTERNS,
+  defaultPatternForAgency,
+  patternsForAgency,
   type ShiftPatternId,
 } from "@/lib/shiftPatterns";
 import {
-  AGENCY_LABELS,
+  AGENCY_OPTIONS,
   inferAgencyFromPattern,
   isAgencyTheme,
   storeAgencyTheme,
@@ -220,13 +221,9 @@ export function Onboarding({ onJoined }: OnboardingProps) {
     <div className="flex min-h-dvh flex-col items-center justify-center bg-gradient-to-b from-[var(--hero-from)] via-[var(--hero-via)] to-[var(--hero-to)] px-5 py-10">
       <div className="w-full max-w-sm animate-scale-in">
         <div className="mb-6 text-center">
-          <Image
-            src="/images/app-icon.png"
-            alt={APP_NAME}
-            width={200}
-            height={200}
+          <AppIcon
             priority
-            className="mx-auto mb-3 h-auto w-[132px] rounded-[24px] shadow-2xl shadow-black/25 sm:w-[148px]"
+            className="mx-auto mb-3 h-auto w-[168px] object-contain sm:w-[188px]"
           />
           <h1 className="text-center text-2xl font-bold leading-snug tracking-tight text-white">
             {APP_NAME}
@@ -239,28 +236,29 @@ export function Onboarding({ onJoined }: OnboardingProps) {
         <div className="rounded-3xl bg-white p-5 shadow-xl shadow-black/5 dark:bg-[#161B22] dark:shadow-black/40">
           {mode === "welcome" ? (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                {(["police", "fire"] as const).map((id) => {
-                  const selected = agency === id;
+              <div className="grid grid-cols-3 gap-1.5">
+                {AGENCY_OPTIONS.map((opt) => {
+                  const selected = agency === opt.id;
                   return (
                     <button
-                      key={id}
+                      key={opt.id}
                       type="button"
                       onClick={() => {
-                        setAgency(id);
-                        storeAgencyTheme(id);
+                        setAgency(opt.id);
+                        storeAgencyTheme(opt.id);
+                        setPatternId(defaultPatternForAgency(opt.id));
                       }}
-                      className={`rounded-2xl px-3 py-3 text-left transition active:scale-[0.98] ${
+                      className={`rounded-2xl px-2 py-3 text-left transition active:scale-[0.98] ${
                         selected
                           ? "bg-accent text-white ring-2 ring-white/60"
                           : "bg-white/90 text-gray-800 dark:bg-white/10 dark:text-gray-100"
                       }`}
                     >
-                      <p className="text-sm font-bold">{AGENCY_LABELS[id]}</p>
+                      <p className="text-sm font-bold">{opt.label}</p>
                       <p
-                        className={`mt-0.5 text-[10px] ${selected ? "text-white/80" : "text-gray-500"}`}
+                        className={`mt-0.5 text-[10px] leading-snug ${selected ? "text-white/80" : "text-gray-500"}`}
                       >
-                        {id === "police" ? "경찰 테마" : "소방 테마"}
+                        {opt.hint}
                       </p>
                     </button>
                   );
@@ -278,7 +276,7 @@ export function Onboarding({ onJoined }: OnboardingProps) {
                 <div>
                   <p className="font-semibold">새 근무표 만들기</p>
                   <p className="text-xs text-white/70">
-                    경찰·소방 교대 유형 · 공유 코드 발급
+                    교대 유형 · 공유 코드 발급
                   </p>
                 </div>
               </button>
@@ -400,24 +398,25 @@ export function Onboarding({ onJoined }: OnboardingProps) {
                     <label className="mb-1.5 block text-sm font-semibold text-gray-700 dark:text-gray-200">
                       직군
                     </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {(["police", "fire"] as const).map((id) => {
-                        const selected = agency === id;
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {AGENCY_OPTIONS.map((opt) => {
+                        const selected = agency === opt.id;
                         return (
                           <button
-                            key={id}
+                            key={opt.id}
                             type="button"
                             onClick={() => {
-                              setAgency(id);
-                              storeAgencyTheme(id);
+                              setAgency(opt.id);
+                              storeAgencyTheme(opt.id);
+                              setPatternId(defaultPatternForAgency(opt.id));
                             }}
-                            className={`rounded-xl px-3 py-2.5 text-sm font-semibold transition active:scale-[0.99] ${
+                            className={`rounded-xl px-2 py-2.5 text-sm font-semibold transition active:scale-[0.99] ${
                               selected
                                 ? "bg-accent/10 text-accent ring-2 ring-accent"
                                 : "bg-gray-50 text-gray-700 dark:bg-white/5 dark:text-gray-200"
                             }`}
                           >
-                            {AGENCY_LABELS[id]}
+                            {opt.label}
                           </button>
                         );
                       })}
@@ -440,10 +439,14 @@ export function Onboarding({ onJoined }: OnboardingProps) {
                       교대 유형
                     </label>
                     <p className="mb-1.5 text-[10px] text-gray-400">
-                      경찰·소방 공무원 교대 주기 · 맞는 유형을 고르세요
+                      {agency === "fire"
+                        ? "소방 교대 주기 · 맞는 유형을 고르세요"
+                        : agency === "general"
+                          ? "공장·병원·물류 등에서 많이 쓰는 교대 유형"
+                          : "경찰 교대 주기 · 맞는 유형을 고르세요"}
                     </p>
                     <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-2xl border border-gray-200 p-2 dark:border-white/10">
-                      {SHIFT_PATTERNS.map((p) => {
+                      {patternsForAgency(agency).map((p) => {
                         const selected = patternId === p.id;
                         return (
                           <button

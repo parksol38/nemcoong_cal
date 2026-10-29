@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { FormEvent, useState } from "react";
-import Image from "next/image";
+import { AppIcon } from "@/components/AppIcon";
 import { UserRound } from "lucide-react";
 import { APP_NAME } from "@/lib/legal";
 import { storeDisplayName } from "@/lib/types";
@@ -33,13 +33,9 @@ export function NicknameSetup({ onDone }: NicknameSetupProps) {
     <div className="flex min-h-dvh flex-col items-center justify-center bg-gradient-to-b from-[var(--hero-from)] via-[var(--hero-via)] to-[var(--hero-to)] px-5 py-10">
       <div className="w-full max-w-sm animate-scale-in rounded-3xl bg-white/90 p-6 shadow-xl shadow-black/10 backdrop-blur dark:bg-[#161B22]/95 dark:shadow-black/40">
         <div className="mb-5 text-center">
-          <Image
-            src="/images/app-icon.png"
-            alt={APP_NAME}
-            width={140}
-            height={140}
+          <AppIcon
             priority
-            className="mx-auto mb-3 h-auto w-[108px] rounded-2xl shadow-lg"
+            className="mx-auto mb-3 h-auto w-[108px] drop-shadow-lg"
           />
           <div className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-accent/10 text-accent">
             <UserRound className="h-4 w-4" />

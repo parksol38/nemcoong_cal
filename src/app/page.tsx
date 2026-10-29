@@ -7,6 +7,7 @@ import { MonthCalendar } from "@/components/MonthCalendar";
 import { NicknameSetup } from "@/components/NicknameSetup";
 import { Onboarding } from "@/components/Onboarding";
 import { SplashScreen } from "@/components/SplashScreen";
+import { AppIcon } from "@/components/AppIcon";
 import { AgencyThemeProvider } from "@/components/AgencyThemeProvider";
 import {
   inferAgencyFromPattern,
@@ -22,9 +23,10 @@ import {
   isCalendarDeviceMember,
   registerCalendarDevice,
 } from "@/lib/api";
-import { DEFAULT_SHIFT_PATTERN } from "@/lib/shiftPatterns";
+import { DEFAULT_SHIFT_PATTERN, getShiftPattern } from "@/lib/shiftPatterns";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import {
+  clearAccountLocalData,
   clearCalendarSession,
   getOrCreateDeviceId,
   getStoredCalendarId,
@@ -256,17 +258,45 @@ export default function HomePage() {
   );
 
   const handleKickedToOnboarding = useCallback(() => {
-    clearCalendarSession();
+    clearAccountLocalData();
+    setDisplayName("");
     setSession(null);
     setUnlocked(false);
     setNeedsOnboarding(true);
     setShowSplash(false);
+    setLockPassword(null);
+  }, []);
+
+  const handleShiftPatternChange = useCallback((next: string) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const patternAgency = getShiftPattern(next).agency;
+      return {
+        ...prev,
+        shiftPattern: next,
+        agency:
+          patternAgency === "both" ? prev.agency : patternAgency,
+      };
+    });
+  }, []);
+
+  const handleCalendarAgencyChange = useCallback((next: AgencyTheme) => {
+    setSession((prev) => (prev ? { ...prev, agency: next } : prev));
   }, []);
 
   if (!ready) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-background">
-        <div className="h-8 w-8 animate-pulse rounded-full bg-accent/30" />
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-background">
+        <AppIcon
+          priority
+          className="h-auto w-[148px] animate-float object-contain drop-shadow-lg sm:w-[168px]"
+        />
+        <p className="mt-5 text-sm font-semibold text-gray-700 dark:text-gray-200">
+          {APP_NAME}
+        </p>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          불러오는 중…
+        </p>
       </div>
     );
   }
@@ -324,7 +354,7 @@ export default function HomePage() {
   if (showSplash) {
     return (
       <AgencyThemeProvider agency={sessionAgency} shiftPattern={session.shiftPattern}>
-        <SplashScreen agency={sessionAgency} onDone={finishSplash} />
+        <SplashScreen onDone={finishSplash} />
       </AgencyThemeProvider>
     );
   }
@@ -342,11 +372,8 @@ export default function HomePage() {
       passwordVersion={passwordVersion}
       onPasswordChanged={handlePasswordChanged}
       onSessionInvalid={handleKickedToOnboarding}
-      onShiftPatternChange={(next) =>
-        setSession((prev) =>
-          prev ? { ...prev, shiftPattern: next } : prev,
-        )
-      }
+      onShiftPatternChange={handleShiftPatternChange}
+      onAgencyChange={handleCalendarAgencyChange}
     />
     </AgencyThemeProvider>
   );

@@ -1,7 +1,7 @@
 "use client";
 
+import { AppIcon } from "@/components/AppIcon";
 import { ChevronDown, Send, Settings } from "lucide-react";
-import Image from "next/image";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
 import { APP_NAME } from "@/lib/legal";
@@ -28,18 +28,14 @@ export function CalendarHeader({
 
   return (
     <header
-      className="sticky top-0 z-20 border-b border-black/5 backdrop-blur-xl dark:border-white/10"
+      className="sticky top-0 z-20 border-b border-accent/10 backdrop-blur-xl dark:border-accent/15"
       style={{ backgroundColor: "var(--header-surface)" }}
     >
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-3 py-2.5 safe-top sm:px-4 sm:py-3">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <Image
-            src="/images/app-icon.png"
-            alt={APP_NAME}
-            width={56}
-            height={56}
-            className="h-11 w-11 shrink-0 rounded-2xl object-cover shadow-md sm:h-12 sm:w-12"
+          <AppIcon
             priority
+            className="h-11 w-11 shrink-0 object-contain drop-shadow-md sm:h-12 sm:w-12"
           />
           <div className="min-w-0 flex-1">
             <p className="truncate whitespace-nowrap text-[10px] font-semibold leading-tight text-accent sm:text-xs">
@@ -77,7 +73,7 @@ export function CalendarHeader({
               type="button"
               aria-label="설정"
               onClick={onOpenSettings}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-gray-500 shadow-sm transition active:scale-95 dark:bg-[#161B22] dark:text-gray-300 dark:shadow-black/30"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-surface text-gray-500 shadow-sm transition active:scale-95 dark:text-gray-300 dark:shadow-black/30"
             >
               <Settings className="h-4 w-4" />
             </button>

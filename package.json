@@ -8,8 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "icons": "node scripts/generate-icons.js",
+    "android:icons": "node scripts/generate-android-icons.js",
+    "android:prepare": "npm run android:icons && npm run cap:sync",
     "cap:sync": "npx cap sync android",
-    "cap:open:android": "npx cap open android"
+    "cap:open:android": "npx cap open android",
+    "deploy": "vercel deploy --prod"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.1",

@@ -15,24 +15,26 @@ import {
 import { Clock3 } from "lucide-react";
 import {
   buildPatternChangeSummary,
+  buildRangeClearSummary,
   buildSingleChangeSummary,
+  buildUndoChangeSummary,
+  fetchShifts,
   registerCalendarDevice,
+  updateCalendarShiftPattern,
 } from "@/lib/api";
 import { useChangeLogs } from "@/hooks/useChangeLogs";
 import { useSharedMessage } from "@/hooks/useSharedMessage";
 import { useShifts } from "@/hooks/useShifts";
 import {
   formatHoursLabel,
+  DEFAULT_SHIFT_COLORS,
   getHourlyRates,
   getRateCategory,
   getSalaryProfile,
-  getShiftColors,
-  getShiftDisplayHours,
   getShiftVisual,
   getShowHoursPreference,
   getShowPayPreference,
   resolveShiftColorKey,
-  SHIFT_CELL_LABELS,
   WEEKDAY_LABELS,
   type HourlyRates,
   type SalaryProfile,
@@ -41,7 +43,15 @@ import {
   type ShiftColors,
   type ShiftType,
 } from "@/lib/types";
-import { legendShiftTypes } from "@/lib/pattern";
+import {
+  defaultPatternForAgency,
+  getShiftPattern,
+  getShiftTypeCell,
+  legendShiftTypes,
+  numericHoursForShift,
+} from "@/lib/pattern";
+import { useAgencyTheme } from "@/components/AgencyThemeProvider";
+import { reconcileShiftColorsForTheme, type AgencyTheme } from "@/lib/agencyTheme";
 import { summarizeAllowanceInput } from "@/lib/allowanceRates";
 import { CalendarDay } from "./CalendarDay";
 import { CalendarHeader } from "./CalendarHeader";
@@ -53,6 +63,11 @@ import { SettingsModal } from "./SettingsModal";
 import { MessageSendModal } from "./MessageSendModal";
 import { MessageDeliveryOverlay } from "./MessageDeliveryOverlay";
 import { ShiftModal } from "./ShiftModal";
+import {
+  canUndoChangeLog,
+  decodeShiftSnapshot,
+  encodeShiftSnapshot,
+} from "@/lib/shiftSnapshot";
 import {
   getMessageDeliveryKey,
   markMessageDismissed,
@@ -74,6 +89,7 @@ interface MonthCalendarProps {
   }) => void;
   onSessionInvalid: () => void;
   onShiftPatternChange?: (patternId: string) => void;
+  onAgencyChange?: (agency: AgencyTheme) => void;
 }
 
 const SWIPE_THRESHOLD = 56;
@@ -91,6 +107,7 @@ export function MonthCalendar({
   onPasswordChanged,
   onSessionInvalid,
   onShiftPatternChange,
+  onAgencyChange,
 }: MonthCalendarProps) {
   const [currentMonth, setCurrentMonth] = useState(() => startOfMonth(new Date()));
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
@@ -104,6 +121,8 @@ export function MonthCalendar({
   const [hoursModalOpen, setHoursModalOpen] = useState(false);
   const [messageSendOpen, setMessageSendOpen] = useState(false);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const [recentOpen, setRecentOpen] = useState(false);
+  const [calendarLockH, setCalendarLockH] = useState<number | null>(null);
   const [showHours, setShowHours] = useState(true);
   const [showPay, setShowPay] = useState(true);
   const [hourlyRates, setHourlyRates] = useState<HourlyRates>(() => ({
@@ -113,28 +132,45 @@ export function MonthCalendar({
   }));
   const [salaryProfile, setSalaryProfile] = useState<SalaryProfile | null>(null);
   const [shiftColors, setShiftColors] = useState<ShiftColors>(() => ({
-    day: "#F97316",
-    night: "#1B3A5F",
-    overnight: "#0F2744",
-    rest: "#9CA3AF",
-    off: "#CBD5E1",
+    ...DEFAULT_SHIFT_COLORS,
   }));
+  const { agency, colorTheme } = useAgencyTheme();
 
   useEffect(() => {
     setShowHours(getShowHoursPreference());
     setShowPay(getShowPayPreference());
     setHourlyRates(getHourlyRates());
     setSalaryProfile(getSalaryProfile());
-    setShiftColors(getShiftColors());
-  }, []);
+    setShiftColors(reconcileShiftColorsForTheme(colorTheme));
+  }, [colorTheme]);
 
   // 설정에서 시급·계급이 바뀌면 봉급 프로필도 다시 읽음
   useEffect(() => {
     setSalaryProfile(getSalaryProfile());
   }, [hourlyRates]);
 
+  // 직군과 안 맞는 교대유형이면 해당 직군 기본 패턴으로 맞춤
+  useEffect(() => {
+    if (agency !== "fire" && agency !== "general") return;
+    const current = getShiftPattern(shiftPattern);
+    if (current.agency === agency || current.agency === "both") return;
+    let cancelled = false;
+    void updateCalendarShiftPattern({
+      calendarId,
+      shiftPattern: defaultPatternForAgency(agency),
+    }).then((saved) => {
+      if (!cancelled) onShiftPatternChange?.(saved);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [agency, shiftPattern, calendarId, onShiftPatternChange]);
+
   const trackRef = useRef<HTMLDivElement>(null);
+  const calendarWrapRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
+  const trackWidthRef = useRef(0);
+  const [trackWidth, setTrackWidth] = useState(0);
   const dragXRef = useRef(0);
   const startXRef = useRef(0);
   const startYRef = useRef(0);
@@ -145,17 +181,26 @@ export function MonthCalendar({
 
   modalOpenRef.current = modalOpen;
 
-  const { loading, error, saveShift, saveShiftsBulk, removeShift, shifts, reload } =
-    useShifts({
-      calendarId,
-      currentMonth,
-    });
+  const {
+    loading,
+    error,
+    saveShift,
+    saveShiftsBulk,
+    removeShift,
+    removeShiftsInRange,
+    shifts,
+    reload,
+  } = useShifts({
+    calendarId,
+    currentMonth,
+  });
 
   const {
     unseenByDate,
     recentLogs,
     setupError,
-    markSeen,
+    acknowledgeLogs,
+    acknowledgeAll,
     recordSingleChange,
     recordPatternChange,
   } = useChangeLogs({
@@ -221,7 +266,7 @@ export function MonthCalendar({
 
     for (const s of shifts) {
       if (!s.date.startsWith(prefix)) continue;
-      const h = getShiftDisplayHours(s);
+      const h = numericHoursForShift(s, shiftPattern, agency);
       if (h <= 0) continue;
       total += h;
       byType.set(s.shift_type, (byType.get(s.shift_type) ?? 0) + h);
@@ -248,7 +293,7 @@ export function MonthCalendar({
         const rounded = Math.round(h * 10) / 10;
         return {
           type: t,
-          label: SHIFT_CELL_LABELS[t],
+          label: getShiftTypeCell(t, shiftPattern, agency),
           hours: formatHoursLabel(rounded),
         };
       });
@@ -256,26 +301,26 @@ export function MonthCalendar({
     const buckets: HoursBucket[] = [
       {
         key: "day",
-        label: "주간",
+        label: getShiftTypeCell("day", shiftPattern, agency),
         hours: byBucket.day,
         color: shiftColors.day,
       },
       {
         key: "night",
-        label: "야간",
+        label: getShiftTypeCell("night", shiftPattern, agency),
         hours: byBucket.night,
         color: shiftColors.night,
       },
       {
         key: "overnight",
-        label: "심야",
+        label: getShiftTypeCell("overnight", shiftPattern, agency),
         hours: byBucket.overnight,
         color: shiftColors.overnight,
       },
     ];
 
     return { total, parts, buckets };
-  }, [shifts, currentMonth, shiftColors]);
+  }, [shifts, currentMonth, shiftColors, shiftPattern, agency]);
 
   /** 시간외·야간·휴일 수당 집계용 (달력 입력 기준) */
   const allowanceFromShifts = useMemo(() => {
@@ -292,6 +337,16 @@ export function MonthCalendar({
     }
     return map;
   }, [unseenByDate]);
+
+  /** 팝업 「전체 확인」에 표시할 미확인 건수 */
+  const unseenTotal = useMemo(() => {
+    const ids = new Set<string>();
+    for (const list of unseenByDate.values()) {
+      for (const log of list) ids.add(log.id);
+    }
+    for (const log of recentLogs) ids.add(log.id);
+    return ids.size;
+  }, [unseenByDate, recentLogs]);
 
   const prevMonth = useMemo(() => subMonths(currentMonth, 1), [currentMonth]);
   const nextMonth = useMemo(() => addMonths(currentMonth, 1), [currentMonth]);
@@ -313,13 +368,39 @@ export function MonthCalendar({
 
   const setStripX = useCallback((x: number, withTransition: boolean) => {
     const strip = stripRef.current;
-    if (!strip) return;
+    const track = trackRef.current;
+    if (!strip || !track) return;
+
+    const width =
+      trackWidthRef.current ||
+      Math.round(track.getBoundingClientRect().width);
+    if (!width) return;
+
+    trackWidthRef.current = width;
     dragXRef.current = x;
     strip.style.transition = withTransition
       ? `transform ${SLIDE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
       : "none";
-    strip.style.transform = `translate3d(calc(-33.333333% + ${x}px), 0, 0)`;
+    strip.style.transform = `translate3d(${Math.round(-width + x)}px, 0, 0)`;
   }, []);
+
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+
+    const measure = () => {
+      const width = Math.round(track.getBoundingClientRect().width);
+      if (width <= 0) return;
+      trackWidthRef.current = width;
+      setTrackWidth(width);
+      setStripX(dragXRef.current, false);
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(track);
+    return () => ro.disconnect();
+  }, [setStripX]);
 
   useLayoutEffect(() => {
     setStripX(0, false);
@@ -339,12 +420,19 @@ export function MonthCalendar({
       setNoticeDate(date);
       setNoticeLogs(list);
       setNoticeOpen(true);
-      if (list.length > 0) {
-        markSeen(list.map((l) => l.id));
-      }
     },
-    [unseenByDate, markSeen],
+    [unseenByDate],
   );
+
+  const handleAcknowledgeNotice = () => {
+    acknowledgeLogs(noticeLogs.map((log) => log.id));
+    setNoticeOpen(false);
+  };
+
+  const handleAcknowledgeAll = () => {
+    acknowledgeAll();
+    setNoticeOpen(false);
+  };
 
   const handleSave = async (data: {
     shiftType: ShiftType;
@@ -393,21 +481,37 @@ export function MonthCalendar({
   };
 
   const handleSavePattern = async (data: {
-    items: { date: string; shiftType: ShiftType }[];
+    items: {
+      date: string;
+      shiftType: ShiftType;
+      startTime?: string | null;
+      endTime?: string | null;
+    }[];
   }) => {
     setSaving(true);
     try {
+      const first = data.items[0];
+      const last = data.items[data.items.length - 1];
+      let snapshot = "";
+      if (first && last) {
+        const prev = await fetchShifts(
+          calendarId,
+          parseISO(first.date),
+          parseISO(last.date),
+        );
+        snapshot = encodeShiftSnapshot(prev);
+      }
       await saveShiftsBulk({
         updatedBy: displayName,
         items: data.items,
       });
-      const first = data.items[0];
       if (first) {
         await recordPatternChange({
           date: first.date,
           toType: first.shiftType,
           patternDays: data.items.length,
           updatedBy: displayName,
+          note: snapshot,
           summary: buildPatternChangeSummary({
             updatedBy: displayName,
             startType: first.shiftType,
@@ -426,7 +530,115 @@ export function MonthCalendar({
     setModalOpen(false);
   };
 
-  const getWidth = () => trackRef.current?.offsetWidth ?? window.innerWidth;
+  const handleDeleteRange = async (data: {
+    fromDate: string;
+    dayCount: number;
+  }) => {
+    setSaving(true);
+    try {
+      const from = parseISO(data.fromDate);
+      const to = addDays(from, Math.max(1, data.dayCount) - 1);
+      const prev = await fetchShifts(calendarId, from, to);
+      await removeShiftsInRange(data.fromDate, data.dayCount);
+      await recordPatternChange({
+        date: data.fromDate,
+        toType: "off",
+        patternDays: data.dayCount,
+        updatedBy: displayName,
+        note: encodeShiftSnapshot(prev),
+        summary: buildRangeClearSummary({
+          updatedBy: displayName,
+          patternDays: data.dayCount,
+        }),
+      });
+      setModalOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUndoChanges = async (logs: ShiftChangeLog[]) => {
+    const ordered = [...logs].sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    );
+    const undoable = ordered.filter((log) =>
+      canUndoChangeLog(log.kind, log.note),
+    );
+    if (undoable.length === 0) {
+      throw new Error(
+        "이 변경은 이전 근무가 저장되어 있지 않아 되돌릴 수 없어요. 날짜를 열어 다시 입력하거나, 패턴 채우기의 기간 삭제를 이용해 주세요.",
+      );
+    }
+
+    const undoSummary = buildUndoChangeSummary(displayName);
+
+    for (const log of undoable) {
+      if (log.kind === "pattern") {
+        const snapshot = decodeShiftSnapshot(log.note) ?? [];
+        const days = Math.max(1, log.pattern_days ?? 1);
+        const from = parseISO(log.date);
+        const to = addDays(from, days - 1);
+        const current = await fetchShifts(calendarId, from, to);
+
+        await removeShiftsInRange(log.date, days);
+        if (snapshot.length > 0) {
+          await saveShiftsBulk({
+            updatedBy: displayName,
+            items: snapshot.map((item) => ({
+              date: item.date,
+              shiftType: item.shift_type,
+              note: item.note,
+              startTime: item.start_time,
+              endTime: item.end_time,
+              extraHours: item.extra_hours,
+              extraBeforeHours: item.extra_before_hours,
+              extraAfterHours: item.extra_after_hours,
+            })),
+          });
+        }
+
+        await recordPatternChange({
+          date: log.date,
+          toType: snapshot[0]?.shift_type ?? "off",
+          patternDays: days,
+          updatedBy: displayName,
+          note: encodeShiftSnapshot(current),
+          summary: undoSummary,
+        });
+        continue;
+      }
+
+      const current = shiftMap.get(log.date);
+      if (log.from_type) {
+        await saveShift({
+          date: log.date,
+          shiftType: log.from_type,
+          note: "",
+          updatedBy: displayName,
+          existingId: current?.id,
+        });
+      } else if (current?.id) {
+        await removeShift(current.id);
+      }
+
+      await recordSingleChange({
+        date: log.date,
+        fromType: log.to_type,
+        toType: log.from_type ?? "off",
+        updatedBy: displayName,
+        summary: undoSummary,
+      });
+    }
+
+    acknowledgeLogs(logs.map((log) => log.id));
+    setNoticeOpen(false);
+  };
+
+  const getWidth = () =>
+    trackWidthRef.current ||
+    Math.round(trackRef.current?.getBoundingClientRect().width ?? 0) ||
+    window.innerWidth;
 
   /** direction: 1 = 다음달, -1 = 이전달 */
   const commitSlide = useCallback(
@@ -463,7 +675,8 @@ export function MonthCalendar({
         });
 
         dragXRef.current = 0;
-        strip.style.transform = "translate3d(-33.333333%, 0, 0)";
+        const width = getWidth();
+        strip.style.transform = `translate3d(${-width}px, 0, 0)`;
         // transition:none 확정 (다음 스와이프에서 애니메이션이 먹히도록)
         void strip.offsetHeight;
 
@@ -567,8 +780,24 @@ export function MonthCalendar({
     };
   }, [commitSlide, setStripX]);
 
+  const handleRecentOpenChange = useCallback((next: boolean) => {
+    if (next) {
+      const h = calendarWrapRef.current?.clientHeight;
+      if (h && h > 0) setCalendarLockH(h);
+    } else {
+      setCalendarLockH(null);
+    }
+    setRecentOpen(next);
+  }, []);
+
   return (
-    <div className="min-h-dvh bg-[#F2F2F7] dark:bg-[#0B0F14]">
+    <div
+      className={
+        recentOpen
+          ? "min-h-dvh bg-background"
+          : "flex h-dvh flex-col overflow-hidden bg-background"
+      }
+    >
       <CalendarHeader
         currentMonth={currentMonth}
         calendarName={calendarName}
@@ -577,14 +806,20 @@ export function MonthCalendar({
         onSendMessage={() => setMessageSendOpen(true)}
       />
 
-      <main className="mx-auto max-w-3xl px-3 pb-28 pt-3 sm:px-4">
+      <main
+        className={
+          recentOpen
+            ? "mx-auto w-full max-w-3xl px-3 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4"
+            : "mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"
+        }
+      >
         <button
           type="button"
           onClick={() => {
             setHoursModalOpen(true);
             void reload();
           }}
-          className="mb-3 w-full rounded-2xl bg-white/80 px-3.5 py-3 text-left shadow-sm transition active:scale-[0.99] dark:bg-[#161B22]/90 dark:shadow-black/20"
+          className="mb-3 w-full shrink-0 rounded-2xl border border-accent/10 bg-surface/95 px-3.5 py-3 text-left shadow-sm transition active:scale-[0.99] dark:border-accent/15 dark:bg-surface/90 dark:shadow-black/20"
         >
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent/10 text-accent">
@@ -632,7 +867,7 @@ export function MonthCalendar({
           </p>
         </button>
 
-        <div className="mb-2 grid grid-cols-7 gap-1 px-0.5">
+        <div className="mb-2 grid shrink-0 grid-cols-7 gap-1 px-0.5">
           {WEEKDAY_LABELS.map((label, i) => (
             <div
               key={label}
@@ -646,57 +881,62 @@ export function MonthCalendar({
         </div>
 
         <div
+          ref={calendarWrapRef}
+          className="min-h-0"
+          style={
+            recentOpen && calendarLockH
+              ? { height: calendarLockH, flex: "none" }
+              : { flex: "1 1 0%" }
+          }
+        >
+        <div
           ref={trackRef}
-          className="overflow-hidden overscroll-x-none overscroll-y-contain"
+          className="h-full overflow-x-clip overflow-y-visible overscroll-x-none overscroll-y-contain"
           style={{ touchAction: "pan-y" }}
         >
           <div
             ref={stripRef}
-            className="flex w-[300%] will-change-transform"
+            className="flex h-full will-change-transform"
             style={{
-              transform: "translate3d(-33.333333%, 0, 0)",
+              width: trackWidth > 0 ? trackWidth * 3 : "300%",
+              height: "100%",
+              transform: trackWidth > 0 ? `translate3d(${-trackWidth}px, 0, 0)` : undefined,
               backfaceVisibility: "hidden",
               WebkitBackfaceVisibility: "hidden",
             }}
           >
-            {/* key로 패널 DOM을 재사용해 스와이프 후 스냅 시 깜빡임 감소 */}
-            <MonthGrid
-              key={format(prevMonth, "yyyy-MM")}
-              days={prevDays}
-              month={prevMonth}
-              shiftMap={shiftMap}
-              selectedDate={selectedDate}
-              changeCountByDate={changeCountByDate}
-              showHours={showHours}
-              shiftColors={shiftColors}
-              onClick={openDay}
-              onChangeBadgeClick={openChangeNotice}
-            />
-            <MonthGrid
-              key={format(currentMonth, "yyyy-MM")}
-              days={currentDays}
-              month={currentMonth}
-              shiftMap={shiftMap}
-              selectedDate={selectedDate}
-              changeCountByDate={changeCountByDate}
-              showHours={showHours}
-              shiftColors={shiftColors}
-              onClick={openDay}
-              onChangeBadgeClick={openChangeNotice}
-            />
-            <MonthGrid
-              key={format(nextMonth, "yyyy-MM")}
-              days={nextDays}
-              month={nextMonth}
-              shiftMap={shiftMap}
-              selectedDate={selectedDate}
-              changeCountByDate={changeCountByDate}
-              showHours={showHours}
-              shiftColors={shiftColors}
-              onClick={openDay}
-              onChangeBadgeClick={openChangeNotice}
-            />
+            {(
+              [
+                { key: format(prevMonth, "yyyy-MM"), days: prevDays, month: prevMonth },
+                {
+                  key: format(currentMonth, "yyyy-MM"),
+                  days: currentDays,
+                  month: currentMonth,
+                },
+                { key: format(nextMonth, "yyyy-MM"), days: nextDays, month: nextMonth },
+              ] as const
+            ).map(({ key, days, month }) => (
+              <div
+                key={key}
+                className="h-full shrink-0"
+                style={{ width: trackWidth > 0 ? trackWidth : "33.333333%" }}
+              >
+                <MonthGrid
+                  days={days}
+                  month={month}
+                  shiftMap={shiftMap}
+                  selectedDate={selectedDate}
+                  changeCountByDate={changeCountByDate}
+                  showHours={showHours}
+                  shiftColors={shiftColors}
+                  patternId={shiftPattern}
+                  onClick={openDay}
+                  onChangeBadgeClick={openChangeNotice}
+                />
+              </div>
+            ))}
           </div>
+        </div>
         </div>
 
         {loading ? (
@@ -708,8 +948,8 @@ export function MonthCalendar({
           </p>
         ) : null}
 
-        <div className="mt-4 flex flex-wrap justify-center gap-3 text-[11px] text-gray-400">
-          {legendShiftTypes(shiftPattern).map(({ type, short }) => (
+        <div className="mt-3 flex shrink-0 flex-wrap justify-center gap-3 text-[11px] text-gray-400">
+          {legendShiftTypes(shiftPattern, agency).map(({ type, short }) => (
             <LegendDot
               key={type}
               color={shiftColors[resolveShiftColorKey(type)]}
@@ -721,12 +961,13 @@ export function MonthCalendar({
         <RecentChanges
           logs={recentLogs}
           setupError={setupError}
+          open={recentOpen}
+          onOpenChange={handleRecentOpenChange}
           onSelect={(log) => {
             const d = parseISO(log.date);
             setNoticeDate(d);
             setNoticeLogs([log]);
             setNoticeOpen(true);
-            markSeen([log.id]);
           }}
         />
       </main>
@@ -756,10 +997,12 @@ export function MonthCalendar({
         shiftColors={shiftColors}
         calendarId={calendarId}
         patternId={shiftPattern}
+        agency={agency}
         onClose={() => setModalOpen(false)}
         onSave={handleSave}
         onSavePattern={handleSavePattern}
         onDelete={handleDelete}
+        onDeleteRange={handleDeleteRange}
         onShiftPatternChange={onShiftPatternChange}
       />
 
@@ -767,7 +1010,11 @@ export function MonthCalendar({
         open={noticeOpen}
         date={noticeDate}
         logs={noticeLogs}
+        unseenTotal={unseenTotal}
         onClose={() => setNoticeOpen(false)}
+        onConfirm={handleAcknowledgeNotice}
+        onConfirmAll={handleAcknowledgeAll}
+        onUndo={handleUndoChanges}
       />
 
       <SettingsModal
@@ -791,6 +1038,8 @@ export function MonthCalendar({
         onShiftColorsChange={setShiftColors}
         displayName={displayName}
         onTestSessionSwitch={() => window.location.reload()}
+        onShiftPatternChange={onShiftPatternChange}
+        onAgencyChange={onAgencyChange}
         onClose={() => setSettingsOpen(false)}
       />
 
@@ -824,6 +1073,7 @@ const MonthGrid = function MonthGrid({
   changeCountByDate,
   showHours,
   shiftColors,
+  patternId,
   onClick,
   onChangeBadgeClick,
 }: {
@@ -834,14 +1084,13 @@ const MonthGrid = function MonthGrid({
   changeCountByDate: Map<string, number>;
   showHours: boolean;
   shiftColors: ShiftColors;
+  patternId: string;
   onClick: (date: Date) => void;
   onChangeBadgeClick: (date: Date) => void;
 }) {
   const selectedKey = format(selectedDate, "yyyy-MM-dd");
   return (
-    <div
-      className="grid h-[calc(6*68px+5*0.25rem)] w-1/3 shrink-0 grid-cols-7 grid-rows-6 gap-1 sm:h-[calc(6*88px+5*0.375rem)] sm:gap-1.5"
-    >
+    <div className="grid h-full min-h-0 w-full grid-cols-7 grid-rows-6 gap-1 sm:gap-1.5">
       {days.map((day) => {
         const key = format(day, "yyyy-MM-dd");
         return (
@@ -854,6 +1103,7 @@ const MonthGrid = function MonthGrid({
             changeCount={changeCountByDate.get(key) ?? 0}
             showHours={showHours}
             shiftColors={shiftColors}
+            patternId={patternId}
             onClick={onClick}
             onChangeBadgeClick={onChangeBadgeClick}
           />

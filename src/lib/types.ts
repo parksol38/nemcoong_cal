@@ -16,8 +16,8 @@ export interface Calendar {
   password_version?: number;
   /** 교대 패턴 ID (예: police_5_3_10) */
   shift_pattern?: string | null;
-  /** 직군 테마 (경찰/소방) */
-  agency?: "police" | "fire" | null;
+  /** 직군 테마 (경찰/소방/일반) */
+  agency?: "police" | "fire" | "general" | null;
   /** 달력을 만든 기기 ID */
   owner_device_id?: string | null;
 }
@@ -371,6 +371,7 @@ const STORAGE_DISPLAY_NAME = "shift-calendar-display-name";
 const STORAGE_UNLOCKED = "shift-calendar-unlocked-v3";
 const STORAGE_PASSWORD_VERSION = "shift-calendar-password-version";
 const STORAGE_SEEN_CHANGES = "shift-calendar-seen-changes";
+const STORAGE_DISMISSED_CHANGES = "shift-calendar-dismissed-changes";
 const STORAGE_DEVICE_ID = "shift-calendar-device-id";
 const STORAGE_SHOW_HOURS = "shift-calendar-show-hours";
 const STORAGE_THEME = "shift-calendar-theme";
@@ -488,10 +489,7 @@ export function applyThemeClass(theme: ResolvedTheme) {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute("content", theme === "dark" ? "#0B0F14" : "#F2F2F7");
-  }
+  syncColorThemeVariables();
 }
 
 /** 달력에 근무시간 숫자 표시 여부 (기본: 보기) */
@@ -580,6 +578,7 @@ import {
   hourlyRatesFromProfile,
   type SalaryProfile,
 } from "./salaryTable";
+import { syncColorThemeVariables } from "./agencyTheme";
 
 /**
  * 경찰·소방 참고용 시급 기본값 (순경·소방사 1호봉, 2026 봉급표)
@@ -784,6 +783,27 @@ export function markChangesSeen(ids: string[]) {
   localStorage.setItem(STORAGE_SEEN_CHANGES, JSON.stringify(trimmed));
 }
 
+/** 최근 변경에서 확인해서 숨긴 로그 ID */
+export function getDismissedChangeIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(STORAGE_DISMISSED_CHANGES);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw) as string[];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markChangesDismissed(ids: string[]) {
+  if (typeof window === "undefined" || ids.length === 0) return;
+  const set = getDismissedChangeIds();
+  for (const id of ids) set.add(id);
+  const trimmed = Array.from(set).slice(-400);
+  localStorage.setItem(STORAGE_DISMISSED_CHANGES, JSON.stringify(trimmed));
+}
+
 export function storeCalendarSession(
   calendarId: string,
   shareCode: string,
@@ -794,6 +814,8 @@ export function storeCalendarSession(
   localStorage.setItem(STORAGE_DISPLAY_NAME, displayName);
 }
 
+const STORAGE_JOINED = "shift-calendar-joined-v1";
+
 export function clearCalendarSession() {
   localStorage.removeItem(STORAGE_CALENDAR_ID);
   localStorage.removeItem(STORAGE_SHARE_CODE);
@@ -801,7 +823,15 @@ export function clearCalendarSession() {
   localStorage.removeItem(STORAGE_PASSWORD_VERSION);
 }
 
-const STORAGE_JOINED = "shift-calendar-joined-v1";
+/** 탈퇴 시 이 기기의 달력 연결·닉네임 등 계정성 로컬 데이터 삭제 */
+export function clearAccountLocalData() {
+  if (typeof window === "undefined") return;
+  clearCalendarSession();
+  localStorage.removeItem(STORAGE_DISPLAY_NAME);
+  localStorage.removeItem(STORAGE_JOINED);
+  localStorage.removeItem(STORAGE_SEEN_CHANGES);
+  localStorage.removeItem(STORAGE_DISMISSED_CHANGES);
+}
 
 /** 온보딩(생성/코드 참여)을 정상 완료했는지 */
 export function wasCalendarJoined(): boolean {

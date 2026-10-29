@@ -16,7 +16,9 @@ import {
 } from "@/lib/api";
 import { getSupabase } from "@/lib/supabase";
 import {
+  getDismissedChangeIds,
   getSeenChangeIds,
+  markChangesDismissed,
   markChangesSeen,
   type ShiftChangeLog,
   type ShiftType,
@@ -35,6 +37,7 @@ export function useChangeLogs({ calendarId, currentMonth }: UseChangeLogsOptions
   const [logs, setLogs] = useState<ShiftChangeLog[]>([]);
   const [recentLogs, setRecentLogs] = useState<ShiftChangeLog[]>([]);
   const [seenTick, setSeenTick] = useState(0);
+  const [dismissTick, setDismissTick] = useState(0);
   const [setupError, setSetupError] = useState<string | null>(null);
 
   const monthKey = `${currentMonth.getFullYear()}-${currentMonth.getMonth()}`;
@@ -114,6 +117,11 @@ export function useChangeLogs({ calendarId, currentMonth }: UseChangeLogsOptions
     return getSeenChangeIds();
   }, [seenTick]);
 
+  const dismissedIds = useMemo(() => {
+    void dismissTick;
+    return getDismissedChangeIds();
+  }, [dismissTick]);
+
   const unseenByDate = useMemo(() => {
     const map = new Map<string, ShiftChangeLog[]>();
     for (const log of logs) {
@@ -125,10 +133,33 @@ export function useChangeLogs({ calendarId, currentMonth }: UseChangeLogsOptions
     return map;
   }, [logs, seenIds]);
 
+  const visibleRecentLogs = useMemo(
+    () => recentLogs.filter((log) => !dismissedIds.has(log.id)),
+    [recentLogs, dismissedIds],
+  );
+
   const markSeen = useCallback((ids: string[]) => {
     markChangesSeen(ids);
     setSeenTick((n) => n + 1);
   }, []);
+
+  /** 확인했어요: 달력 뱃지와 최근 변경에서 함께 숨김 */
+  const acknowledgeLogs = useCallback((ids: string[]) => {
+    markChangesSeen(ids);
+    markChangesDismissed(ids);
+    setSeenTick((n) => n + 1);
+    setDismissTick((n) => n + 1);
+  }, []);
+
+  /** 미확인 뱃지 + 최근 변경을 한 번에 확인 처리 */
+  const acknowledgeAll = useCallback(() => {
+    const ids = new Set<string>();
+    for (const list of unseenByDate.values()) {
+      for (const log of list) ids.add(log.id);
+    }
+    for (const log of visibleRecentLogs) ids.add(log.id);
+    acknowledgeLogs(Array.from(ids));
+  }, [acknowledgeLogs, unseenByDate, visibleRecentLogs]);
 
   const recordSingleChange = useCallback(
     async (input: {
@@ -177,6 +208,7 @@ export function useChangeLogs({ calendarId, currentMonth }: UseChangeLogsOptions
       patternDays: number;
       updatedBy: string;
       summary: string;
+      note?: string;
     }) => {
       if (!calendarId) return null;
       try {
@@ -186,6 +218,7 @@ export function useChangeLogs({ calendarId, currentMonth }: UseChangeLogsOptions
           kind: "pattern",
           toType: input.toType,
           patternDays: input.patternDays,
+          note: input.note,
           updatedBy: input.updatedBy,
           summary: input.summary,
         });
@@ -209,10 +242,12 @@ export function useChangeLogs({ calendarId, currentMonth }: UseChangeLogsOptions
 
   return {
     logs,
-    recentLogs,
+    recentLogs: visibleRecentLogs,
     unseenByDate,
     setupError,
     markSeen,
+    acknowledgeLogs,
+    acknowledgeAll,
     recordSingleChange,
     recordPatternChange,
   };

@@ -1,10 +1,10 @@
 ﻿"use client";
 
 import { FormEvent, useState } from "react";
-import Image from "next/image";
+import { AppIcon } from "@/components/AppIcon";
 import { Lock } from "lucide-react";
 import { APP_NAME, APP_TAGLINE } from "@/lib/legal";
-import { getStoredAgencyTheme } from "@/lib/agencyTheme";
+import { AGENCY_LABELS, getStoredAgencyTheme } from "@/lib/agencyTheme";
 import { unlockDevice } from "@/lib/types";
 
 const FALLBACK_PASSWORD =
@@ -53,13 +53,9 @@ export function LockScreen({
         }`}
       >
         <div className="mb-5 text-center">
-          <Image
-            src="/images/app-icon.png"
-            alt={APP_NAME}
-            width={160}
-            height={160}
+          <AppIcon
             priority
-            className="mx-auto mb-3 h-auto w-[120px] rounded-3xl shadow-lg"
+            className="mx-auto mb-3 h-auto w-[120px] drop-shadow-lg"
           />
           <div className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-accent/10 text-accent">
             <Lock className="h-4 w-4" />
@@ -68,7 +64,7 @@ export function LockScreen({
             {APP_NAME}
           </h1>
           <p className="mt-1 text-xs font-medium text-accent">
-            {agency === "fire" ? "소방" : "경찰"} 근무표
+            {AGENCY_LABELS[agency]} 근무표
           </p>
           <p className="mt-1.5 text-sm text-gray-500 dark:text-gray-400">
             {APP_TAGLINE} · 잠금 해제

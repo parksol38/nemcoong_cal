@@ -1,24 +1,60 @@
 ﻿"use client";
 
+import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
 import { X } from "lucide-react";
+import { formatUnknownError } from "@/lib/errorMessage";
 import type { ShiftChangeLog } from "@/lib/types";
 
 interface ChangeNoticeModalProps {
   open: boolean;
   date: Date | null;
   logs: ShiftChangeLog[];
+  /** 이 날짜 외에 미확인된 변경 건수 (전체 확인 버튼용) */
+  unseenTotal: number;
   onClose: () => void;
+  onConfirm: () => void;
+  onConfirmAll: () => void;
+  onUndo: (logs: ShiftChangeLog[]) => Promise<void>;
 }
 
 export function ChangeNoticeModal({
   open,
   date,
   logs,
+  unseenTotal,
   onClose,
+  onConfirm,
+  onConfirmAll,
+  onUndo,
 }: ChangeNoticeModalProps) {
+  const [undoing, setUndoing] = useState(false);
+  const [undoError, setUndoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setUndoing(false);
+    setUndoError(null);
+  }, [open, date, logs]);
+
   if (!open || !date) return null;
+
+  const handleUndo = async () => {
+    const ok = window.confirm(
+      "이 변경을 취소하고 이전 근무로 되돌릴까요?",
+    );
+    if (!ok) return;
+    setUndoing(true);
+    setUndoError(null);
+    try {
+      await onUndo(logs);
+    } catch (e) {
+      setUndoError(formatUnknownError(e) || "변경을 되돌리지 못했습니다.");
+    } finally {
+      setUndoing(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center">
@@ -70,13 +106,46 @@ export function ChangeNoticeModal({
         </div>
 
         <div className="border-t border-gray-100 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] dark:border-white/10">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-12 w-full rounded-2xl bg-accent text-sm font-semibold text-white transition active:scale-[0.98]"
-          >
-            확인했어요
-          </button>
+          {undoError ? (
+            <p className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-[11px] leading-relaxed text-rose-600 dark:bg-rose-500/15 dark:text-rose-300">
+              {undoError}
+            </p>
+          ) : null}
+          <div className="flex gap-2">
+            {logs.length > 0 ? (
+              <button
+                type="button"
+                disabled={undoing}
+                onClick={() => void handleUndo()}
+                className="h-12 min-w-0 flex-[0.72] rounded-2xl bg-rose-100 px-2 text-[13px] font-semibold text-rose-600 transition active:scale-[0.98] disabled:opacity-50 dark:bg-rose-500/20 dark:text-rose-300"
+              >
+                {undoing ? "취소 중…" : "변경 취소"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={undoing}
+              onClick={onConfirm}
+              className="h-12 min-w-0 flex-[1.55] rounded-2xl bg-accent text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
+            >
+              확인했어요
+            </button>
+          </div>
+          {unseenTotal > 0 ? (
+            <button
+              type="button"
+              disabled={undoing}
+              onClick={onConfirmAll}
+              className="mt-2 h-12 w-full rounded-2xl border border-gray-200 bg-gray-50 text-sm font-semibold text-gray-700 transition active:scale-[0.98] disabled:opacity-60 dark:border-white/10 dark:bg-white/5 dark:text-gray-200"
+            >
+              전체 확인
+              {unseenTotal > 1 ? (
+                <span className="ml-1 font-medium text-gray-400 dark:text-gray-500">
+                  · {unseenTotal}건
+                </span>
+              ) : null}
+            </button>
+          ) : null}
         </div>
       </div>
     </div>

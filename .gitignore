@@ -51,6 +51,7 @@ next-env.d.ts
 
 # Capacitor / Android local
 *.keystore
+/nemkung-upload.keystore
 *.jks
 android/.gradle/
 android/app/build/

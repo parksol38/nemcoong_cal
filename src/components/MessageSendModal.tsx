@@ -27,6 +27,8 @@ export function MessageSendModal({
   const [cameraOpen, setCameraOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  /** 키보드가 올라와도 보이는 화면(visual viewport) 기준으로 중앙 정렬 */
+  const [visibleFrame, setVisibleFrame] = useState({ top: 0, height: 0 });
 
   useEffect(() => {
     if (!open) return;
@@ -35,6 +37,30 @@ export function MessageSendModal({
     setCameraOpen(false);
     setLocalError(null);
     setSent(false);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || typeof window === "undefined") return;
+
+    const syncVisibleFrame = () => {
+      const vv = window.visualViewport;
+      if (!vv) {
+        setVisibleFrame({ top: 0, height: window.innerHeight });
+        return;
+      }
+      setVisibleFrame({ top: vv.offsetTop, height: vv.height });
+    };
+
+    syncVisibleFrame();
+    window.visualViewport?.addEventListener("resize", syncVisibleFrame);
+    window.visualViewport?.addEventListener("scroll", syncVisibleFrame);
+    window.addEventListener("resize", syncVisibleFrame);
+
+    return () => {
+      window.visualViewport?.removeEventListener("resize", syncVisibleFrame);
+      window.visualViewport?.removeEventListener("scroll", syncVisibleFrame);
+      window.removeEventListener("resize", syncVisibleFrame);
+    };
   }, [open]);
 
   if (!open) return null;
@@ -61,8 +87,15 @@ export function MessageSendModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:items-center">
-        <div className="w-full max-w-md animate-sheet-up rounded-3xl bg-white shadow-2xl dark:bg-[#161B22]">
+      <div
+        className="fixed inset-x-0 z-[80] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+        style={{
+          top: visibleFrame.top,
+          height:
+            visibleFrame.height > 0 ? visibleFrame.height : "100dvh",
+        }}
+      >
+        <div className="max-h-[min(92%,calc(100%-1rem))] w-full max-w-md animate-scale-in overflow-y-auto rounded-3xl bg-white shadow-2xl dark:bg-[#161B22]">
           <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-white/10">
             <div>
               <p className="text-sm font-bold text-gray-900 dark:text-gray-100">

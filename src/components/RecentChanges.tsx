@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ko } from "date-fns/locale";
 import { ChevronDown, History } from "lucide-react";
@@ -10,18 +9,25 @@ interface RecentChangesProps {
   logs: ShiftChangeLog[];
   setupError?: string | null;
   onSelect?: (log: ShiftChangeLog) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
-export function RecentChanges({ logs, setupError, onSelect }: RecentChangesProps) {
-  const [open, setOpen] = useState(false);
+export function RecentChanges({
+  logs,
+  setupError,
+  onSelect,
+  open,
+  onOpenChange,
+}: RecentChangesProps) {
   const items = logs.slice(0, 4);
   const count = items.length;
 
   return (
-    <section className="mt-5">
+    <section className="mt-3 shrink-0">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => onOpenChange(!open)}
         className="flex w-full items-center justify-between gap-2 rounded-2xl bg-white/80 px-3.5 py-3 text-left shadow-sm transition active:scale-[0.99] dark:bg-[#161B22]/90 dark:shadow-black/20"
         aria-expanded={open}
       >

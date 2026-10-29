@@ -9,18 +9,25 @@ import {
   type ReactNode,
 } from "react";
 import {
-  applyAgencyTheme,
-  getAgencyVisual,
+  applyColorTheme,
   getStoredAgencyTheme,
+  getStoredColorTheme,
   inferAgencyFromPattern,
   isAgencyTheme,
+  reconcileShiftColorsForTheme,
   storeAgencyTheme,
+  storeColorTheme,
   type AgencyTheme,
+  type AppColorTheme,
 } from "@/lib/agencyTheme";
 
 interface AgencyThemeContextValue {
+  /** 급여·마스코트용 직군 */
   agency: AgencyTheme;
   setAgency: (agency: AgencyTheme) => void;
+  /** 설정에서 고르는 앱 색상 테마 */
+  colorTheme: AppColorTheme;
+  setColorTheme: (theme: AppColorTheme) => void;
 }
 
 const AgencyThemeContext = createContext<AgencyThemeContextValue | null>(null);
@@ -38,22 +45,24 @@ export function AgencyThemeProvider({
     if (isAgencyTheme(agencyProp)) return agencyProp;
     return inferAgencyFromPattern(shiftPattern);
   });
+  const [colorTheme, setColorThemeState] = useState<AppColorTheme>("default");
 
   useEffect(() => {
     if (isAgencyTheme(agencyProp)) {
       setAgencyState(agencyProp);
       storeAgencyTheme(agencyProp);
-      return;
+    } else {
+      const storedAgency = getStoredAgencyTheme();
+      if (storedAgency) setAgencyState(storedAgency);
+      else setAgencyState(inferAgencyFromPattern(shiftPattern));
     }
-    const stored = getStoredAgencyTheme();
-    if (stored) {
-      setAgencyState(stored);
-      applyAgencyTheme(stored);
-      return;
+
+    const storedColor = getStoredColorTheme();
+    setColorThemeState(storedColor);
+    applyColorTheme(storedColor);
+    if (storedColor === "default") {
+      reconcileShiftColorsForTheme("default");
     }
-    const inferred = inferAgencyFromPattern(shiftPattern);
-    setAgencyState(inferred);
-    applyAgencyTheme(inferred);
   }, [agencyProp, shiftPattern]);
 
   const setAgency = (next: AgencyTheme) => {
@@ -61,7 +70,15 @@ export function AgencyThemeProvider({
     storeAgencyTheme(next);
   };
 
-  const value = useMemo(() => ({ agency, setAgency }), [agency]);
+  const setColorTheme = (next: AppColorTheme) => {
+    setColorThemeState(next);
+    storeColorTheme(next);
+  };
+
+  const value = useMemo(
+    () => ({ agency, setAgency, colorTheme, setColorTheme }),
+    [agency, colorTheme],
+  );
 
   return (
     <AgencyThemeContext.Provider value={value}>
@@ -78,9 +95,9 @@ export function useAgencyTheme() {
   return ctx;
 }
 
-/** Provider 없이도 배지·그radient 등 읽기 */
+/** Provider 없이도 배지·gradient 등 읽기 */
 export function useAgencyVisual(agency?: AgencyTheme) {
   const ctx = useContext(AgencyThemeContext);
   const resolved = agency ?? ctx?.agency ?? "police";
-  return getAgencyVisual(resolved);
+  return { agency: resolved };
 }

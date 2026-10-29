@@ -2,14 +2,23 @@
 
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import {
+  addDays,
   addMonths,
   endOfMonth,
   endOfWeek,
+  format,
+  parseISO,
   startOfMonth,
   startOfWeek,
   subMonths,
 } from "date-fns";
-import { deleteShift, fetchShifts, upsertShift, upsertShiftsBulk } from "@/lib/api";
+import {
+  deleteShift,
+  deleteShiftsInRange,
+  fetchShifts,
+  upsertShift,
+  upsertShiftsBulk,
+} from "@/lib/api";
 import { getSupabase } from "@/lib/supabase";
 import {
   getShiftExtraAfterHours,
@@ -240,10 +249,32 @@ export function useShifts({ calendarId, currentMonth }: UseShiftsOptions) {
     setShifts((prev) => prev.filter((s) => s.id !== shiftId));
   }, []);
 
+  const removeShiftsInRange = useCallback(
+    async (fromDate: string, dayCount: number) => {
+      if (!calendarId) throw new Error("달력이 없습니다.");
+      const days = Math.max(1, Math.floor(dayCount));
+      await deleteShiftsInRange({ calendarId, fromDate, dayCount: days });
+      const toDate = format(addDays(parseISO(fromDate), days - 1), "yyyy-MM-dd");
+      setShifts((prev) =>
+        prev.filter((s) => s.date < fromDate || s.date > toDate),
+      );
+    },
+    [calendarId],
+  );
+
   const saveShiftsBulk = useCallback(
     async (input: {
       updatedBy: string;
-      items: { date: string; shiftType: ShiftType; note?: string }[];
+      items: {
+        date: string;
+        shiftType: ShiftType;
+        note?: string;
+        startTime?: string | null;
+        endTime?: string | null;
+        extraHours?: number | null;
+        extraBeforeHours?: number | null;
+        extraAfterHours?: number | null;
+      }[];
     }) => {
       if (!calendarId) throw new Error("달력이 없습니다.");
       const saved = await upsertShiftsBulk({
@@ -276,6 +307,7 @@ export function useShifts({ calendarId, currentMonth }: UseShiftsOptions) {
     saveShift,
     saveShiftsBulk,
     removeShift,
+    removeShiftsInRange,
     shiftByDate,
   };
 }

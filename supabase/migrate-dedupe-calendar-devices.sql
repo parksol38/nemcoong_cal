@@ -18,6 +18,16 @@ where d.calendar_id = newer.calendar_id
   and d.id <> newer.id
   and d.last_seen_at <= newer.last_seen_at;
 
+-- 2b) 같은 PC·브라우저(기기 라벨 + User-Agent) — 최근 접속 1건만 유지
+delete from public.calendar_devices d
+using public.calendar_devices newer
+where d.calendar_id = newer.calendar_id
+  and d.device_label = newer.device_label
+  and coalesce(d.user_agent, '') = coalesce(newer.user_agent, '')
+  and coalesce(d.user_agent, '') <> ''
+  and d.id <> newer.id
+  and d.last_seen_at <= newer.last_seen_at;
+
 -- 3) 유니크 제약 (없으면 추가)
 do $$
 begin

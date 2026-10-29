@@ -1,4 +1,4 @@
-package com.nemkung.shiftcalendar;
+package com.nemcoong.todaychuldong;
 
 import com.getcapacitor.BridgeActivity;
 

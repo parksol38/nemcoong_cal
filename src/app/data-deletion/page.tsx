@@ -1,8 +1,10 @@
 ﻿import Link from "next/link";
 import type { Metadata } from "next";
 import {
+  APP_ID,
   APP_NAME,
   DATA_DELETION_URL,
+  DEVELOPER_NAME,
   LEGAL_EFFECTIVE_DATE,
   SUPPORT_EMAIL,
   supportMailto,
@@ -23,6 +25,10 @@ export default function DataDeletionPage() {
       <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
         시행일: {LEGAL_EFFECTIVE_DATE} · Google Play 데이터 삭제 정책 대응
       </p>
+      <p className="mt-3 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+        본 안내는 Google Play 앱 <strong>{APP_NAME}</strong>(패키지명: {APP_ID}
+        ), 개발자 <strong>{DEVELOPER_NAME}</strong>에 적용됩니다.
+      </p>
 
       <div className="mt-8 space-y-6 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
         <section>
@@ -32,6 +38,11 @@ export default function DataDeletionPage() {
           <ul className="list-disc space-y-1 pl-5">
             <li>개별 근무 일정·메모 (달력에서 수정·삭제)</li>
             <li>표시 이름(닉네임) 변경</li>
+            <li>
+              <strong>설정 → 계정 탈퇴</strong> — 참여자는 이 근무표에서
+              나가고 접속 기기 정보가 삭제됩니다. 소유자는 근무표 전체(일정·
+              메시지·접속 기록)를 삭제한 뒤 탈퇴합니다.
+            </li>
             <li>기기 로컬 설정(테마·시급 등) — 앱 삭제 또는 설정 초기화</li>
           </ul>
         </section>

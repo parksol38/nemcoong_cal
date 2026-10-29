@@ -17,12 +17,18 @@ import {
   X,
 } from "lucide-react";
 import { nightHoursFromExtraPlacement } from "@/lib/allowanceRates";
+import type { AgencyTheme } from "@/lib/agencyTheme";
 import { updateCalendarShiftPattern } from "@/lib/api";
+import { formatUnknownError } from "@/lib/errorMessage";
 import {
   buildPatternShifts,
   findPatternIndex,
   getRotationDayLabel,
   getShiftPattern,
+  getShiftTypeHint,
+  getShiftTypeHours,
+  getShiftTypeLabel,
+  getShiftTypeTimes,
   patternShortLabels,
   patternSupportsFill,
   selectableShiftTypes,
@@ -35,16 +41,12 @@ import {
   getShiftExtraBeforeHours,
   getShiftVisual,
   isSupportShift,
-  SHIFT_DEFAULT_TIMES,
-  SHIFT_HOURS,
-  SHIFT_LABELS,
   type Shift,
   type ShiftColors,
   type ShiftType,
 } from "@/lib/types";
 
-/** 자동 채우기가 가능한 교대유형만 */
-const FILLABLE_PATTERNS = SHIFT_PATTERNS.filter((p) => p.rotation.length > 0);
+/** 자동 채우기가 가능한 교대유형만 — 직군별로 ShiftModal 안에서 필터 */
 
 type ExtraPlaceMode = "before" | "after" | "split";
 
@@ -56,6 +58,7 @@ interface ShiftModalProps {
   shiftColors: ShiftColors;
   calendarId: string;
   patternId?: string;
+  agency?: AgencyTheme | null;
   onClose: () => void;
   onSave: (data: {
     shiftType: ShiftType;
@@ -68,24 +71,32 @@ interface ShiftModalProps {
     extraAfterHours?: number | null;
   }) => Promise<void>;
   onSavePattern: (data: {
-    items: { date: string; shiftType: ShiftType }[];
+    items: {
+      date: string;
+      shiftType: ShiftType;
+      startTime?: string | null;
+      endTime?: string | null;
+    }[];
   }) => Promise<void>;
   onDelete: (shiftId: string) => Promise<void>;
+  onDeleteRange: (data: {
+    fromDate: string;
+    dayCount: number;
+  }) => Promise<void>;
   onShiftPatternChange?: (patternId: string) => void;
 }
 
 const SHIFT_OPTIONS: {
   type: ShiftType;
   icon: typeof Sun;
-  hint: string;
 }[] = [
-  { type: "day", icon: Sun, hint: "08:00~18:00" },
-  { type: "night", icon: Sunset, hint: "18:00~08:00" },
-  { type: "overnight", icon: Moon, hint: "22:00~04:00" },
-  { type: "day_support", icon: HandHelping, hint: "시간 조정 가능" },
-  { type: "night_support", icon: HandHelping, hint: "시간 조정 가능" },
-  { type: "rest", icon: BedDouble, hint: "비번" },
-  { type: "off", icon: Coffee, hint: "휴무" },
+  { type: "day", icon: Sun },
+  { type: "night", icon: Sunset },
+  { type: "overnight", icon: Moon },
+  { type: "day_support", icon: HandHelping },
+  { type: "night_support", icon: HandHelping },
+  { type: "rest", icon: BedDouble },
+  { type: "off", icon: Coffee },
 ];
 
 const FILL_OPTIONS = [
@@ -94,8 +105,11 @@ const FILL_OPTIONS = [
   { days: 365, label: "1년" },
 ] as const;
 
-function defaultTimesFor(type: ShiftType): { start: string; end: string } {
-  return SHIFT_DEFAULT_TIMES[type] ?? { start: "08:00", end: "18:00" };
+function defaultTimesFor(
+  type: ShiftType,
+  patternId?: string,
+): { start: string; end: string } {
+  return getShiftTypeTimes(type, patternId) ?? { start: "08:00", end: "18:00" };
 }
 
 export function ShiftModal({
@@ -106,17 +120,29 @@ export function ShiftModal({
   shiftColors,
   calendarId,
   patternId = "police_5_3_10",
+  agency = null,
   onClose,
   onSave,
   onSavePattern,
   onDelete,
+  onDeleteRange,
   onShiftPatternChange,
 }: ShiftModalProps) {
   const canFillPattern = patternSupportsFill(patternId);
+  const fillablePatterns = useMemo(() => {
+    const currentAgency = getShiftPattern(patternId).agency;
+    const resolved =
+      currentAgency === "both" ? agency : currentAgency;
+    return SHIFT_PATTERNS.filter((p) => {
+      if (p.rotation.length === 0) return false;
+      if (!resolved) return true;
+      return p.agency === resolved || p.agency === "both";
+    });
+  }, [patternId, agency]);
   const visibleOptions = useMemo(() => {
-    const allowed = new Set(selectableShiftTypes(patternId));
+    const allowed = new Set(selectableShiftTypes(patternId, agency));
     return SHIFT_OPTIONS.filter((o) => allowed.has(o.type));
-  }, [patternId]);
+  }, [patternId, agency]);
   const [shiftType, setShiftType] = useState<ShiftType>("day");
   const [startTime, setStartTime] = useState("08:00");
   const [endTime, setEndTime] = useState("18:00");
@@ -178,7 +204,7 @@ export function ShiftModal({
       setExtraBeforeHours(0);
     }
 
-    const defaults = defaultTimesFor(type);
+    const defaults = defaultTimesFor(type, patternId);
     if (isSupportShift(type) && shift?.start_time && shift?.end_time) {
       setStartTime(shift.start_time.slice(0, 5));
       setEndTime(shift.end_time.slice(0, 5));
@@ -204,7 +230,7 @@ export function ShiftModal({
   );
   const resolvedTimes = useMemo(() => {
     if (supportSelected) return { start: startTime, end: endTime };
-    return defaultTimesFor(shiftType);
+    return defaultTimesFor(shiftType, activePatternId);
   }, [supportSelected, startTime, endTime, shiftType]);
   const extraAfterHours = useMemo(() => {
     if (extraHours <= 0 || !extraPlace) return 0;
@@ -249,8 +275,8 @@ export function ShiftModal({
   ]);
   const baseHoursPreview = useMemo(() => {
     if (supportSelected) return supportHours;
-    return SHIFT_HOURS[shiftType] ?? 0;
-  }, [supportSelected, supportHours, shiftType]);
+    return getShiftTypeHours(shiftType, activePatternId);
+  }, [supportSelected, supportHours, shiftType, activePatternId]);
   const extraPreviewLabel = useMemo(() => {
     const base = formatHoursLabel(baseHoursPreview);
     const extra = formatHoursLabel(extraHours);
@@ -302,7 +328,7 @@ export function ShiftModal({
     if (isSupportShift(type)) {
       // 자원 근무는 패턴 채우기 대상이 아님
       setFillPattern(false);
-      const defaults = defaultTimesFor(type);
+      const defaults = defaultTimesFor(type, patternId);
       // 같은 자원 유형을 다시 고르면 저장된 시간 유지, 유형 전환 시 기본 시간
       if (type === shift?.shift_type && shift.start_time && shift.end_time) {
         setStartTime(shift.start_time.slice(0, 5));
@@ -374,18 +400,19 @@ export function ShiftModal({
         return;
       }
 
+      const times = getShiftTypeTimes(shiftType, patternId);
       await onSave({
         shiftType,
         note: "",
         existingId: shift?.id,
-        startTime: supportSelected ? startTime : null,
-        endTime: supportSelected ? endTime : null,
+        startTime: supportSelected ? startTime : (times?.start ?? null),
+        endTime: supportSelected ? endTime : (times?.end ?? null),
         extraHours: committedExtra,
         extraBeforeHours: before,
         extraAfterHours: after,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = formatUnknownError(err, "저장에 실패했습니다.");
       if (/extra_before_hours|extra_after_hours/i.test(msg)) {
         setSaveError(
           "추가시간 위치 저장용 DB 컬럼이 없습니다. Supabase에서 migrate-add-extra-placement.sql 을 실행해 주세요.",
@@ -408,11 +435,36 @@ export function ShiftModal({
     }
   };
 
+  const fillDaysLabel =
+    FILL_OPTIONS.find((opt) => opt.days === fillDays)?.label ?? `${fillDays}일`;
+
   const handleDelete = async () => {
     if (!shift?.id) return;
     setDeleting(true);
+    setSaveError(null);
     try {
       await onDelete(shift.id);
+    } catch (e) {
+      setSaveError(formatUnknownError(e) || "삭제에 실패했습니다.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteRange = async () => {
+    if (!date) return;
+    const fromDate = format(date, "yyyy-MM-dd");
+    const until = format(addDays(date, fillDays - 1), "M월 d일", { locale: ko });
+    const ok = window.confirm(
+      `${format(date, "M월 d일", { locale: ko })}부터 ${fillDaysLabel}(${fillDays}일, ${until}까지) 근무를 모두 삭제할까요?\n이 작업은 되돌릴 수 없습니다.`,
+    );
+    if (!ok) return;
+    setDeleting(true);
+    setSaveError(null);
+    try {
+      await onDeleteRange({ fromDate, dayCount: fillDays });
+    } catch (e) {
+      setSaveError(formatUnknownError(e) || "일괄 삭제에 실패했습니다.");
     } finally {
       setDeleting(false);
     }
@@ -453,9 +505,13 @@ export function ShiftModal({
               원하는 근무를 고른 뒤 저장하면 이 날짜만 바뀝니다.
             </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {visibleOptions.map(({ type, icon: Icon, hint }) => {
+              {visibleOptions.map(({ type, icon: Icon }) => {
                 const selected = shiftType === type;
                 const visual = getShiftVisual(type, shiftColors);
+                const hint =
+                  type === "day_support" || type === "night_support"
+                    ? "시간 조정 가능"
+                    : getShiftTypeHint(type, activePatternId);
                 return (
                   <button
                     key={type}
@@ -479,7 +535,7 @@ export function ShiftModal({
                   >
                     <Icon className="h-4 w-4 shrink-0 opacity-90" />
                     <div>
-                      <p className="text-sm font-bold">{SHIFT_LABELS[type]}</p>
+                      <p className="text-sm font-bold">{getShiftTypeLabel(type, activePatternId)}</p>
                       <p
                         className="text-[10px]"
                         style={
@@ -544,7 +600,7 @@ export function ShiftModal({
               <p className="mb-3 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">
                 근무 형태는 그대로 두고, 교육 등 시간만 더합니다. 달력에는{" "}
                 <span className="font-semibold text-gray-700 dark:text-gray-200">
-                  {SHIFT_LABELS[shiftType]} {extraPreviewLabel}
+                  {getShiftTypeLabel(shiftType, activePatternId)} {extraPreviewLabel}
                 </span>
                 처럼 보여요.
               </p>
@@ -733,7 +789,7 @@ export function ShiftModal({
                 근무 시간
               </p>
               <p className="mb-3 text-[11px] text-gray-500">
-                기본값은 {SHIFT_LABELS[shiftType === "day_support" ? "day" : "night"]}과
+                기본값은 {getShiftTypeLabel(shiftType === "day_support" ? "day" : "night", activePatternId)}과
                 같고, 아래에서 직접 조정할 수 있어요.
               </p>
               {/* 모바일 WebView의 time 입력은 가로가 넓어 2열이면 잘리므로 세로 배치 */}
@@ -806,7 +862,7 @@ export function ShiftModal({
                         onChange={(e) => selectFillPatternId(e.target.value)}
                         className="w-full rounded-xl border border-gray-200 bg-white px-2.5 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 dark:border-white/10 dark:bg-[#0B0F14] dark:text-gray-100"
                       >
-                        {FILLABLE_PATTERNS.map((p) => (
+                        {fillablePatterns.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.name}
                           </option>
@@ -883,6 +939,20 @@ export function ShiftModal({
                       ({fillDays}일)만 갱신
                     </span>
                   </p>
+
+                  <button
+                    type="button"
+                    disabled={deleting || saving}
+                    onClick={() => void handleDeleteRange()}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-600 transition active:scale-[0.98] disabled:opacity-50 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {fillDaysLabel} 근무 모두 삭제
+                  </button>
+                  <p className="text-[11px] leading-relaxed text-gray-500">
+                    패턴을 잘못 채웠다면 같은 기간을 한 번에 지울 수 있습니다.
+                    선택일 이전 근무는 그대로 둡니다.
+                  </p>
                 </div>
               ) : null}
             </div>
@@ -925,17 +995,17 @@ export function ShiftModal({
           </button>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || deleting}
             onClick={() => void handleSave()}
             className="h-12 flex-[1.6] rounded-2xl bg-accent text-sm font-semibold text-white shadow-sm transition active:scale-[0.98] disabled:opacity-60"
           >
             {saving
               ? "저장 중…"
-              : fillPattern
-                ? fillDays === 365
-                  ? "1년 자동 입력"
-                  : `${fillDays}일 자동 입력`
-                : "이 날짜 저장"}
+              : deleting
+                ? "삭제 중…"
+                : fillPattern
+                  ? `${fillDaysLabel} 자동 입력`
+                  : "이 날짜 저장"}
           </button>
           </div>
         </div>

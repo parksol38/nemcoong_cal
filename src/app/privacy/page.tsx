@@ -1,8 +1,10 @@
 ﻿import Link from "next/link";
 import type { Metadata } from "next";
 import {
+  APP_ID,
   APP_NAME,
   DATA_DELETION_URL,
+  DEVELOPER_NAME,
   LEGAL_EFFECTIVE_DATE,
   SUPPORT_EMAIL,
   supportMailto,
@@ -23,8 +25,27 @@ export default function PrivacyPage() {
       <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
         시행일: {LEGAL_EFFECTIVE_DATE} · 앱/웹 공통
       </p>
+      <p className="mt-3 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+        본 방침은 Google Play에 등록된 앱{" "}
+        <strong>{APP_NAME}</strong>(패키지명: {APP_ID})에 적용됩니다. 개발자(운영
+        주체)는 <strong>{DEVELOPER_NAME}</strong>이며, 문의는{" "}
+        {SUPPORT_EMAIL || "개발자 연락처"}
+        입니다.
+      </p>
 
       <div className="mt-8 space-y-6 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+        <section>
+          <h2 className="mb-2 text-base font-semibold text-gray-900 dark:text-gray-100">
+            운영 주체 및 앱 식별 정보
+          </h2>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>앱 이름: {APP_NAME}</li>
+            <li>패키지명: {APP_ID}</li>
+            <li>개발자 이름: {DEVELOPER_NAME}</li>
+            <li>문의 이메일: {SUPPORT_EMAIL || "미설정"}</li>
+          </ul>
+        </section>
+
         <section>
           <h2 className="mb-2 text-base font-semibold text-gray-900 dark:text-gray-100">
             1. 수집하는 정보
@@ -97,7 +118,8 @@ export default function PrivacyPage() {
             따른 기간이 지나면 지체 없이 파기합니다.
           </p>
           <p className="mt-2">
-            데이터 삭제 요청 방법은{" "}
+            데이터 삭제는 앱 <strong>설정 → 계정 탈퇴</strong>에서 바로 할 수
+            있습니다. 이메일 요청 방법은{" "}
             <Link href="/data-deletion" className="font-semibold text-accent">
               데이터 삭제 안내
             </Link>
@@ -132,7 +154,7 @@ export default function PrivacyPage() {
             8. 문의
           </h2>
           <p>
-            개인정보 관련 문의:
+            개발자 {DEVELOPER_NAME} · 개인정보 관련 문의:
             {SUPPORT_EMAIL ? (
               <>
                 {" "}

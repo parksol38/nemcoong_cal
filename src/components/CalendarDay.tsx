@@ -2,10 +2,9 @@
 
 import { format, isSameMonth, isToday } from "date-fns";
 import { getHolidayName, isPublicHoliday } from "@/lib/holidays";
+import { displayHoursForShift, getShiftTypeCell } from "@/lib/shiftPatterns";
 import {
-  formatShiftHoursDisplay,
   getShiftVisual,
-  SHIFT_CELL_LABELS,
   type Shift,
   type ShiftColors,
 } from "@/lib/types";
@@ -21,6 +20,7 @@ interface CalendarDayProps {
   /** 설정에서 켠 경우에만 근무시간 숫자 표시 */
   showHours?: boolean;
   shiftColors: ShiftColors;
+  patternId?: string;
   onClick: (date: Date) => void;
   onChangeBadgeClick?: (date: Date) => void;
 }
@@ -33,6 +33,7 @@ export function CalendarDay({
   changeCount = 0,
   showHours = false,
   shiftColors,
+  patternId,
   onClick,
   onChangeBadgeClick,
 }: CalendarDayProps) {
@@ -46,9 +47,9 @@ export function CalendarDay({
   const redDay = sunday || holiday;
   const visual = shift ? getShiftVisual(shift.shift_type, shiftColors) : null;
   const showBadge = changeCount > 0;
-  const hoursLabel = shift ? formatShiftHoursDisplay(shift) : "";
+  const hoursLabel = shift ? displayHoursForShift(shift, patternId) : "";
   const showHoursText = showHours && !!hoursLabel;
-  const typeLabel = shift ? SHIFT_CELL_LABELS[shift.shift_type] : "";
+  const typeLabel = shift ? getShiftTypeCell(shift.shift_type, patternId) : "";
 
   return (
     <div
@@ -63,14 +64,12 @@ export function CalendarDay({
         }
       }}
       className={[
-        "relative flex h-full min-h-0 cursor-pointer flex-col overflow-hidden rounded-2xl border p-1 text-left",
+        "relative flex h-full min-h-0 cursor-pointer flex-col rounded-2xl border p-1 text-left",
         "sm:p-1.5",
         inMonth ? "opacity-100" : "opacity-35",
-        visual ? "" : "border-transparent bg-white/70 dark:bg-white/5",
-        // 선택한 날짜 강조 (팝업 닫아도 유지)
-        selected
-          ? "ring-2 ring-accent ring-offset-1 ring-offset-[#F2F2F7] dark:ring-offset-[#0B0F14]"
-          : "",
+        visual ? "" : "border-transparent bg-surface/80 dark:bg-surface/40",
+        // 선택 강조 — inset ring으로 바깥 잘림 방지
+        selected ? "z-[1] ring-2 ring-inset ring-accent" : "overflow-hidden",
       ].join(" ")}
       style={
         visual
