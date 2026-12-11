@@ -1,0 +1,9 @@
+---
+description: 웹(Vercel)과 Android 앱 배포 시점 구분
+alwaysApply: true
+---
+
+# 배포
+
+- **웹**: 사용자가 웹 배포를 요청하면 `npx.cmd vercel deploy --prod --yes` 로 프로덕션에 올린다. `npm exec --prod` 는 프리뷰로 빠질 수 있으니 쓰지 않는다. 주소: `https://shift-calendar-three.vercel.app`
+- **앱(AAB·Play Store)**: 홈 화면 아이콘·네이티브 스플래시는 웹 배포만으로는 안 바뀐다. 사용자가 **앱 배포를 같이** 요청할 때만 versionCode를 올리고 AAB를 만든다. 지금은 웹만 먼저 배포하는 흐름이 기본이다.

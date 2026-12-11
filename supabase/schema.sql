@@ -18,6 +18,7 @@ create table if not exists public.shifts (
   date date not null,
   -- day: 주간, night: 야간, overnight: 심야, rest: 비번, off: 휴무
   -- day_support: 주간자원, night_support: 야간자원
+  -- duty: 당직, evening: 오후, office: 일근, leave: 휴가, training: 교육
   shift_type text not null check (
     shift_type in (
       'day',
@@ -26,7 +27,12 @@ create table if not exists public.shifts (
       'rest',
       'off',
       'day_support',
-      'night_support'
+      'night_support',
+      'duty',
+      'evening',
+      'office',
+      'leave',
+      'training'
     )
   ),
   note text default '',

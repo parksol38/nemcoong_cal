@@ -25,6 +25,8 @@ export {
   patternShortLabels,
   patternSupportsFill,
   patternsForAgency,
+  patternsIncludingCurrent,
+  fillableShiftPatterns,
   defaultPatternForAgency,
   resolveShiftPatternId,
   selectableShiftTypes,

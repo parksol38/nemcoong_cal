@@ -14,8 +14,12 @@ const config: CapacitorConfig = {
     androidScheme: "https",
   },
   plugins: {
+    CapacitorCookies: {
+      enabled: true,
+    },
     SplashScreen: {
-      launchShowDuration: 800,
+      launchShowDuration: 0,
+      launchAutoHide: false,
       backgroundColor: "#F2F2F7",
       showSpinner: false,
     },

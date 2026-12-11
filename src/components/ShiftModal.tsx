@@ -5,15 +5,19 @@ import { addDays, format } from "date-fns";
 import { ko } from "date-fns/locale";
 import {
   BedDouble,
+  Briefcase,
   Coffee,
+  GraduationCap,
   HandHelping,
   Minus,
   Moon,
   Plus,
+  Shield,
   Sparkles,
   Sun,
   Sunset,
   Trash2,
+  TreePalm,
   X,
 } from "lucide-react";
 import { nightHoursFromExtraPlacement } from "@/lib/allowanceRates";
@@ -32,8 +36,12 @@ import {
   patternShortLabels,
   patternSupportsFill,
   selectableShiftTypes,
-  SHIFT_PATTERNS,
+  fillableShiftPatterns,
 } from "@/lib/pattern";
+import {
+  getVisibleShiftTypes,
+  storeVisibleShiftTypes,
+} from "@/lib/visibleShiftTypes";
 import {
   calcWorkHours,
   formatHoursLabel,
@@ -93,10 +101,15 @@ const SHIFT_OPTIONS: {
   { type: "day", icon: Sun },
   { type: "night", icon: Sunset },
   { type: "overnight", icon: Moon },
+  { type: "duty", icon: Shield },
+  { type: "evening", icon: Sunset },
+  { type: "office", icon: Briefcase },
   { type: "day_support", icon: HandHelping },
   { type: "night_support", icon: HandHelping },
   { type: "rest", icon: BedDouble },
   { type: "off", icon: Coffee },
+  { type: "leave", icon: TreePalm },
+  { type: "training", icon: GraduationCap },
 ];
 
 const FILL_OPTIONS = [
@@ -129,20 +142,14 @@ export function ShiftModal({
   onShiftPatternChange,
 }: ShiftModalProps) {
   const canFillPattern = patternSupportsFill(patternId);
-  const fillablePatterns = useMemo(() => {
-    const currentAgency = getShiftPattern(patternId).agency;
-    const resolved =
-      currentAgency === "both" ? agency : currentAgency;
-    return SHIFT_PATTERNS.filter((p) => {
-      if (p.rotation.length === 0) return false;
-      if (!resolved) return true;
-      return p.agency === resolved || p.agency === "both";
-    });
-  }, [patternId, agency]);
-  const visibleOptions = useMemo(() => {
-    const allowed = new Set(selectableShiftTypes(patternId, agency));
-    return SHIFT_OPTIONS.filter((o) => allowed.has(o.type));
-  }, [patternId, agency]);
+  const fillablePatterns = useMemo(
+    () => fillableShiftPatterns(patternId, agency),
+    [patternId, agency],
+  );
+  const [visibleTypes, setVisibleTypes] = useState<ShiftType[]>(() =>
+    selectableShiftTypes(patternId, agency),
+  );
+  const [typePickerOpen, setTypePickerOpen] = useState(false);
   const [shiftType, setShiftType] = useState<ShiftType>("day");
   const [startTime, setStartTime] = useState("08:00");
   const [endTime, setEndTime] = useState("18:00");
@@ -167,9 +174,12 @@ export function ShiftModal({
 
   useEffect(() => {
     if (!open) return;
-    const allowed = selectableShiftTypes(patternId);
-    const raw = shift?.shift_type ?? allowed[0] ?? "day";
-    const type = allowed.includes(raw) ? raw : (allowed[0] ?? "day");
+    const visible = getVisibleShiftTypes(calendarId, patternId, agency);
+    setVisibleTypes(visible);
+    setTypePickerOpen(false);
+    // 이미 저장된 유형은 목록에 없어도 그대로 보여 줍니다. 기존 데이터를 바꾸지 않습니다.
+    const raw = shift?.shift_type ?? visible[0] ?? "day";
+    const type = raw;
     setShiftType(type);
     setDeleting(false);
     setFillPattern(false);
@@ -212,7 +222,7 @@ export function ShiftModal({
       setStartTime(defaults?.start ?? "08:00");
       setEndTime(defaults?.end ?? "18:00");
     }
-  }, [open, shift, patternId]);
+  }, [open, shift, patternId, calendarId, agency]);
 
   useEffect(() => {
     if (!open) return;
@@ -307,6 +317,50 @@ export function ShiftModal({
     }
     return parts.join(" → ");
   }, [fillPattern, patternIndex, rotation.length, shortLabels]);
+
+  const persistVisible = (next: ShiftType[]) => {
+    setVisibleTypes(next);
+    storeVisibleShiftTypes(calendarId, patternId, next, agency);
+  };
+
+  const removeVisibleType = (type: ShiftType) => {
+    const next = visibleTypes.filter((t) => t !== type);
+    if (next.length === 0) return;
+    persistVisible(next);
+    if (shiftType === type) {
+      const fallback = next[0]!;
+      setShiftType(fallback);
+      if (fillPattern) setPatternIndex(findPatternIndex(fallback, fillPatternId));
+    }
+  };
+
+  const addVisibleType = (type: ShiftType) => {
+    if (!visibleTypes.includes(type)) {
+      persistVisible([...visibleTypes, type]);
+    }
+    setTypePickerOpen(false);
+    setShiftType(type);
+    if (isSupportShift(type)) {
+      setFillPattern(false);
+      const defaults = defaultTimesFor(type, patternId);
+      if (type === shift?.shift_type && shift.start_time && shift.end_time) {
+        setStartTime(shift.start_time.slice(0, 5));
+        setEndTime(shift.end_time.slice(0, 5));
+      } else {
+        setStartTime(defaults.start);
+        setEndTime(defaults.end);
+      }
+      return;
+    }
+    if (fillPattern) setPatternIndex(findPatternIndex(type, fillPatternId));
+  };
+
+  const visibleOptions = SHIFT_OPTIONS.filter(
+    (o) => visibleTypes.includes(o.type) || o.type === shiftType,
+  );
+  const hiddenOptions = SHIFT_OPTIONS.filter(
+    (o) => !visibleTypes.includes(o.type),
+  );
 
   if (!open || !date) return null;
 
@@ -502,7 +556,7 @@ export function ShiftModal({
               이 날 근무 형태
             </p>
             <p className="mb-2 text-[11px] text-gray-400">
-              원하는 근무를 고른 뒤 저장하면 이 날짜만 바뀝니다.
+              설정한 교대유형이 기본으로 보여요. ×로 빼거나, 유형 추가로 다른 근무를 넣을 수 있어요.
             </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {visibleOptions.map(({ type, icon: Icon }) => {
@@ -512,46 +566,75 @@ export function ShiftModal({
                   type === "day_support" || type === "night_support"
                     ? "시간 조정 가능"
                     : getShiftTypeHint(type, activePatternId);
+                const canRemove =
+                  visibleTypes.includes(type) && visibleTypes.length > 1;
                 return (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => selectShiftType(type)}
-                    className={[
-                      "flex items-center gap-2 rounded-2xl border-2 px-3 py-3 text-left transition-all active:scale-[0.98]",
-                      selected
-                        ? "shadow-sm"
-                        : "border-gray-100 bg-gray-50 text-gray-700 hover:border-gray-200 dark:border-white/10 dark:bg-white/5 dark:text-gray-200 dark:hover:border-white/20",
-                    ].join(" ")}
-                    style={
-                      selected
-                        ? {
-                            backgroundColor: visual.solidBg,
-                            borderColor: visual.solidBorder,
-                            color: visual.solidText,
+                  <div key={type} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => selectShiftType(type)}
+                      className={[
+                        "flex w-full items-center gap-2 rounded-2xl border-2 px-3 py-3 pr-7 text-left transition-all active:scale-[0.98]",
+                        selected
+                          ? "shadow-sm"
+                          : "border-gray-100 bg-gray-50 text-gray-700 hover:border-gray-200 dark:border-white/10 dark:bg-white/5 dark:text-gray-200 dark:hover:border-white/20",
+                      ].join(" ")}
+                      style={
+                        selected
+                          ? {
+                              backgroundColor: visual.solidBg,
+                              borderColor: visual.solidBorder,
+                              color: visual.solidText,
+                            }
+                          : undefined
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0 opacity-90" />
+                      <div>
+                        <p className="text-sm font-bold">{getShiftTypeLabel(type, activePatternId)}</p>
+                        <p
+                          className="text-[10px]"
+                          style={
+                            selected
+                              ? { color: visual.solidText, opacity: 0.75 }
+                              : undefined
                           }
-                        : undefined
-                    }
-                  >
-                    <Icon className="h-4 w-4 shrink-0 opacity-90" />
-                    <div>
-                      <p className="text-sm font-bold">{getShiftTypeLabel(type, activePatternId)}</p>
-                      <p
-                        className="text-[10px]"
-                        style={
-                          selected
-                            ? { color: visual.solidText, opacity: 0.75 }
-                            : undefined
-                        }
+                        >
+                          <span className={selected ? "" : "text-gray-400"}>
+                            {hint}
+                          </span>
+                        </p>
+                      </div>
+                    </button>
+                    {canRemove ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeVisibleType(type);
+                        }}
+                        className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/10 text-current dark:bg-white/15"
+                        aria-label={`${getShiftTypeLabel(type, activePatternId)} 목록에서 빼기`}
                       >
-                        <span className={selected ? "" : "text-gray-400"}>
-                          {hint}
-                        </span>
-                      </p>
-                    </div>
-                  </button>
+                        <X className="h-3 w-3" />
+                      </button>
+                    ) : null}
+                  </div>
                 );
               })}
+              {hiddenOptions.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setTypePickerOpen(true)}
+                  className="flex items-center gap-2 rounded-2xl border-2 border-dashed border-gray-200 bg-white px-3 py-3 text-left text-gray-600 transition-all active:scale-[0.98] hover:border-accent/40 dark:border-white/15 dark:bg-transparent dark:text-gray-300"
+                >
+                  <Plus className="h-4 w-4 shrink-0 opacity-90" />
+                  <div>
+                    <p className="text-sm font-bold">유형 추가</p>
+                    <p className="text-[10px] text-gray-400">목록에 없는 근무</p>
+                  </div>
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {
@@ -1010,6 +1093,62 @@ export function ShiftModal({
           </div>
         </div>
       </div>
+      {typePickerOpen ? (
+        <div className="absolute inset-0 z-20 flex items-end justify-center p-4 sm:items-center">
+          <button
+            type="button"
+            aria-label="유형 추가 닫기"
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setTypePickerOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-md rounded-3xl bg-white p-4 shadow-2xl dark:bg-[#161B22]">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <p className="text-sm font-bold text-gray-900 dark:text-gray-100">
+                  유형 추가
+                </p>
+                <p className="mt-0.5 text-[11px] text-gray-400">
+                  고른 유형은 이 기기 목록에만 추가돼요. 저장된 일정은 그대로입니다.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTypePickerOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-300"
+                aria-label="닫기"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {hiddenOptions.map(({ type, icon: Icon }) => {
+                const visual = getShiftVisual(type, shiftColors);
+                return (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => addVisibleType(type)}
+                    className="flex items-center gap-2 rounded-2xl border-2 border-gray-100 bg-gray-50 px-3 py-3 text-left transition active:scale-[0.98] dark:border-white/10 dark:bg-white/5"
+                  >
+                    <Icon
+                      className="h-4 w-4 shrink-0"
+                      style={{ color: visual.text }}
+                    />
+                    <div>
+                      <p className="text-sm font-bold text-gray-800 dark:text-gray-100">
+                        {getShiftTypeLabel(type, activePatternId)}
+                      </p>
+                      <p className="text-[10px] text-gray-400">
+                        {getShiftTypeHint(type, activePatternId) || "목록에 추가"}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

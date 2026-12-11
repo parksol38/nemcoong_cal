@@ -56,7 +56,7 @@ import {
   defaultPatternForAgency,
   getShiftPattern,
   getShiftTypeCell,
-  patternsForAgency,
+  patternsIncludingCurrent,
 } from "@/lib/shiftPatterns";
 import {
   availableGrades,
@@ -750,7 +750,7 @@ export function SettingsModal({
                   교대 유형 · {pattern.name}
                 </p>
                 <div className="mt-2 max-h-44 space-y-1 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1.5 dark:border-white/10 dark:bg-[#0B0F14]">
-                  {patternsForAgency(draftAgency).map((p) => {
+                  {patternsIncludingCurrent(draftPattern, draftAgency).map((p) => {
                     const selected = draftPattern === p.id;
                     return (
                       <button
@@ -1253,6 +1253,34 @@ export function SettingsModal({
                   onSwitched={onTestSessionSwitch}
                 />
               ) : null}
+
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 px-3.5 py-3 dark:border-white/10 dark:bg-white/5">
+                <div className="flex items-start gap-2">
+                  <LogOut className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                      이 기기에서 나가기
+                    </p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">
+                      첫 화면으로 돌아갑니다. 근무표는 삭제되지 않고, 공유
+                      코드로 다시 들어올 수 있어요.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const ok = window.confirm(
+                          "이 기기에서 근무표를 나갈까요? 근무표는 그대로 남습니다.",
+                        );
+                        if (!ok) return;
+                        onSessionInvalid();
+                      }}
+                      className="mt-2.5 h-9 rounded-xl bg-gray-900 px-3 text-xs font-semibold text-white transition active:scale-95 dark:bg-white dark:text-gray-900"
+                    >
+                      나가기
+                    </button>
+                  </div>
+                </div>
+              </div>
 
               <div className="rounded-2xl border border-rose-100 bg-rose-50/70 px-3.5 py-3 dark:border-rose-500/20 dark:bg-rose-500/10">
                 <div className="flex items-start gap-2">

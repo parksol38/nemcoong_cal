@@ -683,18 +683,6 @@ export function buildUndoChangeSummary(updatedBy: string): string {
   return `${who}님이 변경을 취소하고 이전 근무로 되돌림`;
 }
 
-function normalizeDeviceDisplayName(name: string): string {
-  return name.trim().toLowerCase();
-}
-
-/** 같은 브라우저·같은 PC 판별 (Windows PC + 동일 UA 등) */
-function physicalDeviceKey(deviceLabel: string, userAgent: string): string {
-  const label = deviceLabel.trim() || "기타 기기";
-  const ua = userAgent.trim().slice(0, 400);
-  if (!ua) return "";
-  return `${label}::${ua}`;
-}
-
 function pickNewerDevice(
   a: CalendarDevice,
   b: CalendarDevice,
@@ -707,51 +695,11 @@ function pickNewerDevice(
   return bCreated >= aCreated ? b : a;
 }
 
-/** 중복 등록 정리 — 같은 PC·브라우저 / 같은 이름·기기 */
-async function pruneDuplicateCalendarDevices(input: {
-  calendarId: string;
-  keepDeviceId: string;
-  displayName: string;
-  deviceLabel: string;
-  userAgent: string;
-}): Promise<void> {
-  const supabase = getSupabase();
-  const normalizedName = normalizeDeviceDisplayName(input.displayName);
-  const physicalKey = physicalDeviceKey(input.deviceLabel, input.userAgent);
-
-  const { data, error } = await supabase
-    .from("calendar_devices")
-    .select("id, device_id, display_name, device_label, user_agent, last_seen_at")
-    .eq("calendar_id", input.calendarId);
-
-  if (error) throw error;
-
-  const rows = data ?? [];
-  const duplicateIds = rows
-    .filter((row) => {
-      if (row.device_id === input.keepDeviceId) return false;
-      const sameNameAndLabel =
-        normalizeDeviceDisplayName(row.display_name ?? "") === normalizedName &&
-        row.device_label === input.deviceLabel;
-      const samePhysical =
-        !!physicalKey &&
-        physicalDeviceKey(row.device_label ?? "", row.user_agent ?? "") ===
-          physicalKey;
-      return sameNameAndLabel || samePhysical;
-    })
-    .map((row) => row.id);
-
-  if (duplicateIds.length === 0) return;
-
-  const { error: deleteError } = await supabase
-    .from("calendar_devices")
-    .delete()
-    .in("id", duplicateIds);
-
-  if (deleteError) throw deleteError;
-}
-
-/** 목록 표시용: device_id · 실제 PC(UA) 기준 최신 1건만 */
+/**
+ * 목록 표시용: 같은 device_id 행만 최신 1건으로 합친다.
+ * 이름·기종·User-Agent가 같다고 다른 기기를 지우면,
+ * 안드로이드 WebView처럼 UA가 같은 사람이 다음 실행에 로그아웃된다.
+ */
 function dedupeCalendarDevices(rows: CalendarDevice[]): CalendarDevice[] {
   const byDeviceId = new Map<string, CalendarDevice>();
 
@@ -763,18 +711,7 @@ function dedupeCalendarDevices(rows: CalendarDevice[]): CalendarDevice[] {
     );
   }
 
-  const byPhysical = new Map<string, CalendarDevice>();
-  for (const row of byDeviceId.values()) {
-    const key = physicalDeviceKey(row.device_label, row.user_agent);
-    if (!key) {
-      byPhysical.set(`id:${row.id}`, row);
-      continue;
-    }
-    const prev = byPhysical.get(key);
-    byPhysical.set(key, prev ? pickNewerDevice(prev, row) : row);
-  }
-
-  return Array.from(byPhysical.values()).sort(
+  return Array.from(byDeviceId.values()).sort(
     (a, b) =>
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
   );
@@ -836,14 +773,6 @@ export async function registerCalendarDevice(input: {
     if (error) throw error;
     result = data as CalendarDevice;
   }
-
-  await pruneDuplicateCalendarDevices({
-    calendarId: input.calendarId,
-    keepDeviceId: deviceId,
-    displayName,
-    deviceLabel,
-    userAgent,
-  });
 
   return result;
 }

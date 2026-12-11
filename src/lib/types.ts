@@ -1,3 +1,11 @@
+import {
+  configureSessionKeys,
+  hydrateDurableSession as hydrateStoredSession,
+  readDurableValue,
+  writeDurableValue,
+  writeDurableValues,
+} from "./durableSession";
+
 export type ShiftType =
   | "day"
   | "night"
@@ -5,7 +13,27 @@ export type ShiftType =
   | "rest"
   | "off"
   | "day_support"
-  | "night_support";
+  | "night_support"
+  | "duty"
+  | "evening"
+  | "office"
+  | "leave"
+  | "training";
+
+export const ALL_SHIFT_TYPES: ShiftType[] = [
+  "day",
+  "night",
+  "overnight",
+  "duty",
+  "evening",
+  "office",
+  "rest",
+  "off",
+  "leave",
+  "training",
+  "day_support",
+  "night_support",
+];
 
 export interface Calendar {
   id: string;
@@ -92,6 +120,11 @@ export const SHIFT_LABELS: Record<ShiftType, string> = {
   off: "휴무",
   day_support: "주간자원",
   night_support: "야간자원",
+  duty: "당직",
+  evening: "오후",
+  office: "일근",
+  leave: "휴가",
+  training: "교육",
 };
 
 /** 달력 셀용 짧은 라벨 (가로 한 줄) */
@@ -103,6 +136,11 @@ export const SHIFT_SHORT_LABELS: Record<ShiftType, string> = {
   off: "휴",
   day_support: "주자",
   night_support: "야자",
+  duty: "직",
+  evening: "오",
+  office: "일",
+  leave: "가",
+  training: "교",
 };
 
 /** 달력 셀 본문용 라벨 (가운데 표시) */
@@ -114,9 +152,14 @@ export const SHIFT_CELL_LABELS: Record<ShiftType, string> = {
   off: "휴무",
   day_support: "주자",
   night_support: "야자",
+  duty: "당직",
+  evening: "오후",
+  office: "일근",
+  leave: "휴가",
+  training: "교육",
 };
 
-/** 근무 형태별 기본 근무시간(시간). 비번·휴무는 0 */
+/** 근무 형태별 기본 근무시간(시간). 비번·휴무·휴가는 0 */
 export const SHIFT_HOURS: Record<ShiftType, number> = {
   day: 10,
   night: 14,
@@ -125,6 +168,11 @@ export const SHIFT_HOURS: Record<ShiftType, number> = {
   off: 0,
   day_support: 10,
   night_support: 14,
+  duty: 24,
+  evening: 8,
+  office: 9,
+  leave: 0,
+  training: 8,
 };
 
 /** 기본 시작·종료 시각 (자원 근무 기본값에도 사용) */
@@ -139,6 +187,11 @@ export const SHIFT_DEFAULT_TIMES: Record<
   off: null,
   day_support: { start: "08:00", end: "18:00" },
   night_support: { start: "18:00", end: "08:00" },
+  duty: { start: "09:00", end: "09:00" },
+  evening: { start: "15:00", end: "23:00" },
+  office: { start: "09:00", end: "18:00" },
+  leave: null,
+  training: { start: "09:00", end: "18:00" },
 };
 
 export function isSupportShift(type: ShiftType) {
@@ -284,8 +337,12 @@ export const SHIFT_COLOR_KEYS: ShiftColorKey[] = [
 ];
 
 export function resolveShiftColorKey(type: ShiftType): ShiftColorKey {
-  if (type === "day_support") return "day";
-  if (type === "night_support") return "night";
+  if (type === "day_support" || type === "office" || type === "training") {
+    return "day";
+  }
+  if (type === "night_support" || type === "evening") return "night";
+  if (type === "duty") return "overnight";
+  if (type === "leave") return "off";
   if (
     type === "day" ||
     type === "night" ||
@@ -373,6 +430,29 @@ const STORAGE_PASSWORD_VERSION = "shift-calendar-password-version";
 const STORAGE_SEEN_CHANGES = "shift-calendar-seen-changes";
 const STORAGE_DISMISSED_CHANGES = "shift-calendar-dismissed-changes";
 const STORAGE_DEVICE_ID = "shift-calendar-device-id";
+const STORAGE_JOINED = "shift-calendar-joined-v1";
+
+const SESSION_KEYS = [
+  STORAGE_CALENDAR_ID,
+  STORAGE_SHARE_CODE,
+  STORAGE_DISPLAY_NAME,
+  STORAGE_DEVICE_ID,
+  STORAGE_UNLOCKED,
+  STORAGE_PASSWORD_VERSION,
+  STORAGE_JOINED,
+] as const;
+
+configureSessionKeys(SESSION_KEYS);
+
+/** 앱 시작 시 쿠키·네이티브 저장소의 접속 정보를 localStorage로 되돌린다. */
+export function hydrateDurableSession(): Promise<void> {
+  return hydrateStoredSession();
+}
+
+// 화면이 그려지기 전에 복원을 시작한다. 그 전에 새 기기 ID를 만들면 백업을 덮어쓴다.
+if (typeof window !== "undefined") {
+  void hydrateDurableSession();
+}
 const STORAGE_SHOW_HOURS = "shift-calendar-show-hours";
 const STORAGE_THEME = "shift-calendar-theme";
 const STORAGE_THEME_SCHEDULE = "shift-calendar-theme-schedule";
@@ -492,12 +572,12 @@ export function applyThemeClass(theme: ResolvedTheme) {
   syncColorThemeVariables();
 }
 
-/** 달력에 근무시간 숫자 표시 여부 (기본: 보기) */
+/** 달력에 근무시간 숫자 표시 여부 (기본: 끄기) */
 export function getShowHoursPreference(): boolean {
-  if (typeof window === "undefined") return true;
+  if (typeof window === "undefined") return false;
   const stored = localStorage.getItem(STORAGE_SHOW_HOURS);
-  // 저장된 값이 없으면 기본 ON, 명시적으로 "0"일 때만 숨김
-  if (stored == null) return true;
+  // 저장된 값이 없으면 기본 OFF, 명시적으로 "1"일 때만 표시
+  if (stored == null) return false;
   return stored === "1";
 }
 
@@ -670,9 +750,18 @@ export function storeHourlyRates(rates: HourlyRates) {
 export function getRateCategory(
   type: ShiftType,
 ): keyof HourlyRates | null {
-  if (type === "day" || type === "day_support") return "day";
-  if (type === "night" || type === "night_support") return "night";
-  if (type === "overnight") return "overnight";
+  if (
+    type === "day" ||
+    type === "day_support" ||
+    type === "office" ||
+    type === "training"
+  ) {
+    return "day";
+  }
+  if (type === "night" || type === "night_support" || type === "evening") {
+    return "night";
+  }
+  if (type === "overnight" || type === "duty") return "overnight";
   return null;
 }
 
@@ -681,23 +770,31 @@ export function formatWon(amount: number): string {
   return `${n.toLocaleString("ko-KR")}원`;
 }
 
-/** 이 기기의 고유 ID (없으면 생성) */
+/** 이 기기의 고유 ID (없으면 생성). 쿠키 백업이 있으면 같은 ID를 다시 쓴다. */
 export function getOrCreateDeviceId(): string {
   if (typeof window === "undefined") return "";
   const existing =
-    localStorage.getItem(STORAGE_DEVICE_ID) ||
+    readDurableValue(STORAGE_DEVICE_ID) ||
     sessionStorage.getItem(STORAGE_DEVICE_ID);
   if (existing) {
-    localStorage.setItem(STORAGE_DEVICE_ID, existing);
-    sessionStorage.setItem(STORAGE_DEVICE_ID, existing);
+    writeDurableValue(STORAGE_DEVICE_ID, existing);
+    try {
+      sessionStorage.setItem(STORAGE_DEVICE_ID, existing);
+    } catch {
+      // 세션 저장소가 막혀도 기기 ID는 유지
+    }
     return existing;
   }
   const id =
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
       : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  localStorage.setItem(STORAGE_DEVICE_ID, id);
-  sessionStorage.setItem(STORAGE_DEVICE_ID, id);
+  writeDurableValue(STORAGE_DEVICE_ID, id);
+  try {
+    sessionStorage.setItem(STORAGE_DEVICE_ID, id);
+  } catch {
+    // 무시
+  }
   return id;
 }
 
@@ -719,32 +816,38 @@ export function detectDeviceLabel(): string {
 
 export function getStoredCalendarId(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem(STORAGE_CALENDAR_ID);
+  return readDurableValue(STORAGE_CALENDAR_ID);
 }
 
 export function getStoredShareCode(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem(STORAGE_SHARE_CODE);
+  return readDurableValue(STORAGE_SHARE_CODE);
 }
 
 export function getStoredDisplayName(): string {
   if (typeof window === "undefined") return "";
-  return localStorage.getItem(STORAGE_DISPLAY_NAME) ?? "";
+  return readDurableValue(STORAGE_DISPLAY_NAME) ?? "";
 }
 
 export function storeDisplayName(displayName: string) {
-  localStorage.setItem(STORAGE_DISPLAY_NAME, displayName.trim());
+  writeDurableValue(STORAGE_DISPLAY_NAME, displayName.trim());
 }
 
 export function isDeviceUnlocked(currentVersion?: number): boolean {
   if (typeof window === "undefined") return false;
-  if (localStorage.getItem(STORAGE_UNLOCKED) !== "1") return false;
+  if (readDurableValue(STORAGE_UNLOCKED) !== "1") return false;
 
-  // 서버 비밀번호 버전이 올라가면 재잠금
+  // 서버 비밀번호 버전이 올라가면 재잠금.
+  // 잠금 해제만 남아 있고 버전이 없으면, 버전 키 유실로 비밀번호를 다시 묻지 않는다.
   if (typeof currentVersion === "number") {
-    const stored = Number(localStorage.getItem(STORAGE_PASSWORD_VERSION) ?? "0");
+    const raw = readDurableValue(STORAGE_PASSWORD_VERSION);
+    if (raw == null) {
+      writeDurableValue(STORAGE_PASSWORD_VERSION, String(currentVersion));
+      return true;
+    }
+    const stored = Number(raw);
     if (!Number.isFinite(stored) || stored < currentVersion) {
-      localStorage.removeItem(STORAGE_UNLOCKED);
+      writeDurableValue(STORAGE_UNLOCKED, null);
       return false;
     }
   }
@@ -752,13 +855,18 @@ export function isDeviceUnlocked(currentVersion?: number): boolean {
 }
 
 export function unlockDevice(passwordVersion = 1) {
-  localStorage.setItem(STORAGE_UNLOCKED, "1");
-  localStorage.setItem(STORAGE_PASSWORD_VERSION, String(passwordVersion));
+  writeDurableValues(
+    {
+      [STORAGE_UNLOCKED]: "1",
+      [STORAGE_PASSWORD_VERSION]: String(passwordVersion),
+    },
+    [],
+  );
 }
 
 export function lockDevice() {
   if (typeof window === "undefined") return;
-  localStorage.removeItem(STORAGE_UNLOCKED);
+  writeDurableValue(STORAGE_UNLOCKED, null);
 }
 
 /** 이 기기에서 확인한 변경 로그 ID 목록 */
@@ -809,26 +917,38 @@ export function storeCalendarSession(
   shareCode: string,
   displayName: string,
 ) {
-  localStorage.setItem(STORAGE_CALENDAR_ID, calendarId);
-  localStorage.setItem(STORAGE_SHARE_CODE, shareCode);
-  localStorage.setItem(STORAGE_DISPLAY_NAME, displayName);
+  const deviceId = getOrCreateDeviceId();
+  writeDurableValues(
+    {
+      [STORAGE_CALENDAR_ID]: calendarId,
+      [STORAGE_SHARE_CODE]: shareCode,
+      [STORAGE_DISPLAY_NAME]: displayName,
+      ...(deviceId ? { [STORAGE_DEVICE_ID]: deviceId } : {}),
+    },
+    [],
+  );
 }
 
-const STORAGE_JOINED = "shift-calendar-joined-v1";
-
 export function clearCalendarSession() {
-  localStorage.removeItem(STORAGE_CALENDAR_ID);
-  localStorage.removeItem(STORAGE_SHARE_CODE);
-  localStorage.removeItem(STORAGE_UNLOCKED);
-  localStorage.removeItem(STORAGE_PASSWORD_VERSION);
+  writeDurableValues({}, [
+    STORAGE_CALENDAR_ID,
+    STORAGE_SHARE_CODE,
+    STORAGE_UNLOCKED,
+    STORAGE_PASSWORD_VERSION,
+  ]);
 }
 
 /** 탈퇴 시 이 기기의 달력 연결·닉네임 등 계정성 로컬 데이터 삭제 */
 export function clearAccountLocalData() {
   if (typeof window === "undefined") return;
-  clearCalendarSession();
-  localStorage.removeItem(STORAGE_DISPLAY_NAME);
-  localStorage.removeItem(STORAGE_JOINED);
+  writeDurableValues({}, [
+    STORAGE_CALENDAR_ID,
+    STORAGE_SHARE_CODE,
+    STORAGE_UNLOCKED,
+    STORAGE_PASSWORD_VERSION,
+    STORAGE_DISPLAY_NAME,
+    STORAGE_JOINED,
+  ]);
   localStorage.removeItem(STORAGE_SEEN_CHANGES);
   localStorage.removeItem(STORAGE_DISMISSED_CHANGES);
 }
@@ -836,12 +956,12 @@ export function clearAccountLocalData() {
 /** 온보딩(생성/코드 참여)을 정상 완료했는지 */
 export function wasCalendarJoined(): boolean {
   if (typeof window === "undefined") return false;
-  return localStorage.getItem(STORAGE_JOINED) === "1";
+  return readDurableValue(STORAGE_JOINED) === "1";
 }
 
 export function markCalendarJoined() {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_JOINED, "1");
+  writeDurableValue(STORAGE_JOINED, "1");
 }
 
 /** 6자리 공유 코드 생성 */

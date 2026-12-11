@@ -1,0 +1,31 @@
+---
+description: 넴쿵 교대근무표 v1/v2 디자인·제품 버전 관리 (롤백·분위기 복원)
+alwaysApply: true
+---
+
+# 앱 버전 v1 / v2
+
+상세: `docs/VERSIONS.md`
+
+## 요약
+
+| 버전 | Git | 용도 |
+|------|-----|------|
+| **v1** | 태그 `v1` (`b3f7539`) | 초기 완성 — 커플 스티커, `#007AFF`, couple-sticker 스플래시 |
+| **v2** | 브랜치 `version/v2`, 태그 `v2`(스냅샷 시) | **오늘도 출동** — 경찰/소방 듀얼 테마, Play Store 배포 |
+
+- 코드 상수: `src/lib/appVersion.ts` → `DESIGN_VERSION = 2`
+- Play `versionName`(1.0.0)과 디자인 v1/v2는 **별개**
+
+## 사용자 요청 해석
+
+- **「v1으로 롤백」** → `git checkout v1` 기준 복원. v1 분위기 표 참고.
+- **「v2로 롤백」** → `version/v2` 또는 태그 `v2` 기준 복원.
+- **「v2 이미지/분위기로」** → 오늘도 출동 + 경찰(블루 `#2563EB`) / 소방(레드 `#DC2626`) 테마, `/images/app-icon.png`
+- **「v1 분위기로」** → couple-sticker, `#FFF5F7`/`#F2F2F7` gradient, 「함께 보는 하루」 카피.
+
+## v2 작업 규칙
+
+- Android·스토어·법적 페이지 변경은 **v2** 범위.
+- v2 Android UI 확정 후 `git tag v2`로 스냅샷 고정.
+- v1 기능만 되돌릴 때는 v1 태그; v2 배포 상태로 되돌릴 때는 v2 태그/브랜치.

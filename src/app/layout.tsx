@@ -60,6 +60,11 @@ export default function RootLayout({
     <html lang="ko" className={`${notoSansKr.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var cap=window.Capacitor;if(!cap||typeof cap.isNativePlatform!=="function"||!cap.isNativePlatform())return;if(navigator.serviceWorker){navigator.serviceWorker.getRegistrations().then(function(regs){regs.forEach(function(r){r.unregister()})})}if(window.caches){caches.keys().then(function(keys){keys.forEach(function(k){caches.delete(k)})})}}catch(e){}})();`,
+          }}
+        />
         <link rel="preload" href="/images/app-icon-hd.png?v=3" as="image" type="image/png" />
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

@@ -64,12 +64,12 @@ export function CalendarDay({
         }
       }}
       className={[
-        "relative flex h-full min-h-0 cursor-pointer flex-col rounded-2xl border p-1 text-left",
+        "relative flex h-full min-h-0 cursor-pointer flex-col overflow-hidden rounded-2xl border p-1 text-left",
         "sm:p-1.5",
         inMonth ? "opacity-100" : "opacity-35",
         visual ? "" : "border-transparent bg-surface/80 dark:bg-surface/40",
         // 선택 강조 — inset ring으로 바깥 잘림 방지
-        selected ? "z-[1] ring-2 ring-inset ring-accent" : "overflow-hidden",
+        selected ? "z-[1] ring-2 ring-inset ring-accent" : "",
       ].join(" ")}
       style={
         visual
@@ -126,23 +126,33 @@ export function CalendarDay({
       </div>
 
       {typeLabel ? (
-        <div className="mt-0.5 flex min-h-0 flex-1 flex-col items-center justify-center gap-0.5 pb-0.5">
+        <div
+          className={[
+            "mt-0.5 flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center",
+            showHoursText ? "gap-0" : "gap-0.5 pb-0.5",
+          ].join(" ")}
+        >
           <span
-            className="max-w-full truncate text-center text-[13px] font-bold leading-none tracking-tight sm:text-[15px]"
+            className={[
+              "max-w-full min-w-0 truncate text-center font-bold leading-tight tracking-tight",
+              showHoursText
+                ? "text-[11px] sm:text-[13px]"
+                : "text-[13px] leading-none sm:text-[15px]",
+            ].join(" ")}
             style={{ color: visual?.text }}
           >
             {typeLabel}
           </span>
           {showHoursText ? (
             <span
-              className="text-[12px] font-semibold tabular-nums leading-none tracking-tight opacity-80 sm:text-[13px]"
+              className="max-w-full min-w-0 truncate text-center text-[10px] font-semibold tabular-nums leading-tight tracking-tight opacity-80 sm:text-[12px]"
               style={{ color: visual?.text }}
             >
               {hoursLabel}
             </span>
           ) : null}
           {shift?.note ? (
-            <p className="mt-0.5 w-full truncate text-center text-[8px] leading-tight text-gray-500 sm:text-[9px]">
+            <p className="mt-0.5 w-full min-w-0 truncate text-center text-[8px] leading-tight text-gray-500 sm:text-[9px]">
               {shift.note}
             </p>
           ) : null}

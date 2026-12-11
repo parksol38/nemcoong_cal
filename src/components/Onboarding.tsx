@@ -8,6 +8,8 @@ import {
   findCalendarByShareCode,
   registerCalendarDevice,
 } from "@/lib/api";
+import { PatternCreatePanel } from "@/components/PatternCreatePanel";
+import { isCustomPatternId } from "@/lib/customShiftPattern";
 import {
   DEFAULT_SHIFT_PATTERN,
   defaultPatternForAgency,
@@ -58,9 +60,15 @@ export function Onboarding({ onJoined }: OnboardingProps) {
   const [agency, setAgency] = useState<AgencyTheme>("police");
   const [shareCode, setShareCode] = useState("");
   const [password, setPassword] = useState("");
-  const [patternId, setPatternId] = useState<ShiftPatternId>(
+  const [presetPatternId, setPresetPatternId] = useState<ShiftPatternId>(
     DEFAULT_SHIFT_PATTERN,
   );
+  const [customPatternId, setCustomPatternId] = useState("");
+  const [patternSource, setPatternSource] = useState<"preset" | "create">(
+    "preset",
+  );
+  const patternId =
+    patternSource === "create" ? customPatternId : presetPatternId;
   /** 예전에 이 앱을 쓰던 흔적이 있는 기기만 이어가기 버튼 표시 */
   const [showLegacyContinue] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -117,6 +125,10 @@ export function Onboarding({ onJoined }: OnboardingProps) {
     }
     if (password.trim().length < 4) {
       setError("잠금 비밀번호는 4자 이상으로 해 주세요.");
+      return;
+    }
+    if (patternSource === "create" && !isCustomPatternId(patternId)) {
+      setError("주기 동그라미를 모두 채워 주세요.");
       return;
     }
     setLoading(true);
@@ -246,7 +258,7 @@ export function Onboarding({ onJoined }: OnboardingProps) {
                       onClick={() => {
                         setAgency(opt.id);
                         storeAgencyTheme(opt.id);
-                        setPatternId(defaultPatternForAgency(opt.id));
+                        setPresetPatternId(defaultPatternForAgency(opt.id));
                       }}
                       className={`rounded-2xl px-2 py-3 text-left transition active:scale-[0.98] ${
                         selected
@@ -408,7 +420,11 @@ export function Onboarding({ onJoined }: OnboardingProps) {
                             onClick={() => {
                               setAgency(opt.id);
                               storeAgencyTheme(opt.id);
-                              setPatternId(defaultPatternForAgency(opt.id));
+                              if (patternSource === "preset") {
+                                setPresetPatternId(
+                                  defaultPatternForAgency(opt.id),
+                                );
+                              }
                             }}
                             className={`rounded-xl px-2 py-2.5 text-sm font-semibold transition active:scale-[0.99] ${
                               selected
@@ -438,38 +454,74 @@ export function Onboarding({ onJoined }: OnboardingProps) {
                     <label className="mb-1.5 block text-sm font-semibold text-gray-700 dark:text-gray-200">
                       교대 유형
                     </label>
-                    <p className="mb-1.5 text-[10px] text-gray-400">
-                      {agency === "fire"
-                        ? "소방 교대 주기 · 맞는 유형을 고르세요"
-                        : agency === "general"
-                          ? "공장·병원·물류 등에서 많이 쓰는 교대 유형"
-                          : "경찰 교대 주기 · 맞는 유형을 고르세요"}
-                    </p>
-                    <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-2xl border border-gray-200 p-2 dark:border-white/10">
-                      {patternsForAgency(agency).map((p) => {
-                        const selected = patternId === p.id;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => setPatternId(p.id)}
-                            className={`w-full rounded-xl px-3 py-2.5 text-left transition active:scale-[0.99] ${
-                              selected
-                                ? "bg-accent/10 ring-2 ring-accent"
-                                : "hover:bg-gray-50 dark:hover:bg-white/5"
-                            }`}
-                          >
-                            <p
-                              className={`text-sm font-semibold ${selected ? "text-accent" : "text-gray-800 dark:text-gray-100"}`}
-                            >
-                              {p.name}
-                            </p>
-                            <p className="text-[11px] text-gray-500">
-                              {p.hint}
-                            </p>
-                          </button>
-                        );
-                      })}
+                    <div className="mb-2 grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-0.5 dark:bg-white/10">
+                      <button
+                        type="button"
+                        onClick={() => setPatternSource("preset")}
+                        className={`rounded-lg py-2 text-[12px] font-semibold ${
+                          patternSource === "preset"
+                            ? "bg-white text-gray-900 shadow-sm dark:bg-white/20 dark:text-gray-100"
+                            : "text-gray-500"
+                        }`}
+                      >
+                        추천 유형
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPatternSource("create")}
+                        className={`rounded-lg py-2 text-[12px] font-semibold ${
+                          patternSource === "create"
+                            ? "bg-white text-gray-900 shadow-sm dark:bg-white/20 dark:text-gray-100"
+                            : "text-gray-500"
+                        }`}
+                      >
+                        유형 만들기
+                      </button>
+                    </div>
+                    <div
+                      className={patternSource === "create" ? "" : "hidden"}
+                    >
+                      <PatternCreatePanel
+                        agency={agency}
+                        onChange={(id) => setCustomPatternId(id ?? "")}
+                      />
+                    </div>
+                    <div
+                      className={patternSource === "preset" ? "" : "hidden"}
+                    >
+                        <p className="mb-1.5 text-[10px] text-gray-400">
+                          {agency === "fire"
+                            ? "소방 교대 주기 · 맞는 유형을 고르세요"
+                            : agency === "general"
+                              ? "공장·병원·물류 등에서 많이 쓰는 교대 유형"
+                              : "경찰 교대 주기 · 맞는 유형을 고르세요"}
+                        </p>
+                        <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-2xl border border-gray-200 p-2 dark:border-white/10">
+                          {patternsForAgency(agency).map((p) => {
+                            const selected = presetPatternId === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => setPresetPatternId(p.id)}
+                                className={`w-full rounded-xl px-3 py-2.5 text-left transition active:scale-[0.99] ${
+                                  selected
+                                    ? "bg-accent/10 ring-2 ring-accent"
+                                    : "hover:bg-gray-50 dark:hover:bg-white/5"
+                                }`}
+                              >
+                                <p
+                                  className={`text-sm font-semibold ${selected ? "text-accent" : "text-gray-800 dark:text-gray-100"}`}
+                                >
+                                  {p.name}
+                                </p>
+                                <p className="text-[11px] text-gray-500">
+                                  {p.hint}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
                     </div>
                   </div>
 

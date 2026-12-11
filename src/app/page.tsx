@@ -15,7 +15,8 @@ import {
   storeAgencyTheme,
   type AgencyTheme,
 } from "@/lib/agencyTheme";
-import { APP_NAME } from "@/lib/legal";
+import { APP_NAME, APP_TAGLINE } from "@/lib/legal";
+import { SPLASH_ICON_CLASS } from "@/lib/appIcon";
 import {
   ensureCalendarOwner,
   fetchCalendarById,
@@ -32,10 +33,15 @@ import {
   getStoredCalendarId,
   getStoredDisplayName,
   getStoredShareCode,
+  hydrateDurableSession,
   isDeviceUnlocked,
   markCalendarJoined,
   wasCalendarJoined,
 } from "@/lib/types";
+
+const BOOT_TIMEOUT_MS = 15000;
+const BOOT_OFFLINE_MESSAGE =
+  "연결이 불안정해요. 근무표는 이 기기에 그대로 있으니 다시 시도해 주세요.";
 
 /** 예전에 env로 고정했던 달력 (코드로 다시 참여 가능) */
 const LEGACY_CALENDAR = {
@@ -64,17 +70,26 @@ export default function HomePage() {
   const [lockPassword, setLockPassword] = useState<string | null>(null);
   const [passwordVersion, setPasswordVersion] = useState(1);
   const [loadingLock, setLoadingLock] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [bootAttempt, setBootAttempt] = useState(0);
 
   const bootWithCalendar = useCallback(
-    async (calendarId: string, shareCode: string) => {
+    async (
+      calendarId: string,
+      shareCode: string,
+      isActive: () => boolean,
+    ) => {
       const deviceId = getOrCreateDeviceId();
       const name = getStoredDisplayName().trim();
 
       let calendar = await fetchCalendarById(calendarId);
+      if (!isActive()) return;
       if (!calendar) {
+        // 서버가 달력이 없다고 확인한 경우에만 접속 정보를 지운다.
         clearCalendarSession();
         setNeedsOnboarding(true);
         setSession(null);
+        setBootError(null);
         setLoadingLock(false);
         return;
       }
@@ -89,20 +104,18 @@ export default function HomePage() {
 
         try {
           const member = await isCalendarDeviceMember(calendarId, deviceId);
-          const isOwner = calendar.owner_device_id === deviceId;
-          if (!member && !isOwner) {
-            // 강퇴되었거나 미등록 — 코드로 다시 참여
-            clearCalendarSession();
-            setNeedsOnboarding(true);
-            setSession(null);
-            setLoadingLock(false);
-            return;
-          }
-          if (!member && isOwner && name) {
-            await registerCalendarDevice({
-              calendarId,
-              displayName: name,
-            });
+          if (!isActive()) return;
+          // 멤버 행이 없다고 접속 정보를 지우지 않는다.
+          // 기기 ID가 한 번 바뀌거나 등록이 누락돼도 공유 코드를 다시 묻게 되기 때문이다.
+          if (!member && name) {
+            try {
+              await registerCalendarDevice({
+                calendarId,
+                displayName: name,
+              });
+            } catch (e) {
+              console.warn("[member] register failed", e);
+            }
           }
         } catch (e) {
           console.warn("[member] check failed", e);
@@ -110,6 +123,7 @@ export default function HomePage() {
       }
 
       const lock = await fetchCalendarLockInfo(calendarId);
+      if (!isActive()) return;
       const version = lock?.password_version ?? 1;
       const password = lock?.app_password ?? null;
       const ok = isDeviceUnlocked(version);
@@ -119,6 +133,7 @@ export default function HomePage() {
         : inferAgencyFromPattern(calendar.shift_pattern);
       storeAgencyTheme(agency);
 
+      if (!isActive()) return;
       setSession({
         calendarId: calendar.id,
         shareCode: calendar.share_code || shareCode,
@@ -133,6 +148,7 @@ export default function HomePage() {
       setDisplayName(name);
       setShowSplash(ok && Boolean(name));
       setNeedsOnboarding(false);
+      setBootError(null);
       setLoadingLock(false);
     },
     [],
@@ -141,6 +157,7 @@ export default function HomePage() {
   useEffect(() => {
     setConfigured(isSupabaseConfigured());
     let cancelled = false;
+    const isActive = () => !cancelled;
 
     (async () => {
       if (!isSupabaseConfigured()) {
@@ -151,7 +168,19 @@ export default function HomePage() {
         return;
       }
 
+      let finished = false;
+      const timer = window.setTimeout(() => {
+        if (!isActive() || finished) return;
+        setBootError(BOOT_OFFLINE_MESSAGE);
+        setNeedsOnboarding(false);
+        setLoadingLock(false);
+        setReady(true);
+      }, BOOT_TIMEOUT_MS);
+
       try {
+        await hydrateDurableSession();
+        if (!isActive()) return;
+
         let calendarId = getStoredCalendarId();
         let shareCode = getStoredShareCode();
 
@@ -166,22 +195,28 @@ export default function HomePage() {
         }
 
         if (!calendarId) {
-          if (!cancelled) {
-            setNeedsOnboarding(true);
-            setLoadingLock(false);
-            setReady(true);
-          }
+          if (!isActive()) return;
+          setNeedsOnboarding(true);
+          setBootError(null);
+          setLoadingLock(false);
+          setReady(true);
           return;
         }
 
-        if (!cancelled) await bootWithCalendar(calendarId, shareCode ?? "");
+        await bootWithCalendar(calendarId, shareCode ?? "", isActive);
+        if (!isActive()) return;
+        finished = true;
+        setBootError(null);
       } catch (e) {
         console.warn("[boot] failed", e);
-        if (!cancelled) {
-          setNeedsOnboarding(true);
-          setLoadingLock(false);
-        }
+        if (!isActive()) return;
+        finished = true;
+        // 네트워크 실패로 접속 정보를 지우지 않는다.
+        setNeedsOnboarding(false);
+        setBootError(BOOT_OFFLINE_MESSAGE);
+        setLoadingLock(false);
       } finally {
+        window.clearTimeout(timer);
         if (!cancelled) setReady(true);
       }
     })();
@@ -189,7 +224,14 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [bootWithCalendar]);
+  }, [bootWithCalendar, bootAttempt]);
+
+  const retryBoot = useCallback(() => {
+    setBootError(null);
+    setReady(false);
+    setLoadingLock(true);
+    setBootAttempt((attempt) => attempt + 1);
+  }, []);
 
   const finishSplash = useCallback(() => setShowSplash(false), []);
 
@@ -287,16 +329,16 @@ export default function HomePage() {
   if (!ready) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-background">
-        <AppIcon
-          priority
-          className="h-auto w-[148px] animate-float object-contain drop-shadow-lg sm:w-[168px]"
-        />
-        <p className="mt-5 text-sm font-semibold text-gray-700 dark:text-gray-200">
+        <div className="animate-float px-6">
+          <AppIcon priority className={SPLASH_ICON_CLASS} />
+        </div>
+        <p className="mt-6 px-4 text-center text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100">
           {APP_NAME}
         </p>
-        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          불러오는 중…
+        <p className="mt-2 text-sm font-medium text-gray-500 dark:text-gray-400">
+          {APP_TAGLINE}
         </p>
+        <p className="mt-3 text-xs text-gray-400">불러오는 중…</p>
       </div>
     );
   }
@@ -321,6 +363,27 @@ export default function HomePage() {
   }
 
   const sessionAgency = session?.agency;
+
+  if (bootError && !session) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-background px-6">
+        <AppIcon priority className={SPLASH_ICON_CLASS} />
+        <p className="mt-6 text-center text-lg font-bold text-gray-900 dark:text-gray-100">
+          다시 연결해 주세요
+        </p>
+        <p className="mt-2 max-w-xs text-center text-sm leading-relaxed text-gray-500 dark:text-gray-400">
+          {bootError}
+        </p>
+        <button
+          type="button"
+          onClick={retryBoot}
+          className="mt-6 h-11 rounded-2xl bg-[var(--accent)] px-5 text-sm font-semibold text-white"
+        >
+          다시 시도
+        </button>
+      </div>
+    );
+  }
 
   if (needsOnboarding || !session) {
     return (

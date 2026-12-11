@@ -14,8 +14,8 @@ export function AppIcon({ className, priority }: AppIconProps) {
     <img
       src={APP_ICON_SRC}
       alt={APP_NAME}
-      width={1024}
-      height={1024}
+      width={256}
+      height={256}
       className={`select-none ${className ?? ""}`}
       draggable={false}
       decoding={priority ? "sync" : "async"}

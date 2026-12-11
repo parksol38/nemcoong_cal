@@ -62,12 +62,18 @@ const WORK_TYPES = new Set<ShiftType>([
   "overnight",
   "day_support",
   "night_support",
+  "duty",
+  "evening",
+  "office",
+  "training",
 ]);
 
 const NIGHT_SHIFT_TYPES = new Set<ShiftType>([
   "night",
   "overnight",
   "night_support",
+  "duty",
+  "evening",
 ]);
 
 /** "18:00" / "18:00:00" / "8:00" 등 → HH:mm */
@@ -178,7 +184,7 @@ export function nightHoursForShift(shift: Shift): number {
   const times = resolveShiftTimes(shift);
   if (times) {
     base = calcNightAllowanceHours(times.start, times.end);
-  } else if (shift.shift_type === "overnight") {
+  } else if (shift.shift_type === "overnight" || shift.shift_type === "duty") {
     // 시간 파싱 실패 시 야간·심야·야간자원은 기본 야간창으로 보수적 추정
     base = 6;
   } else if (NIGHT_SHIFT_TYPES.has(shift.shift_type)) {

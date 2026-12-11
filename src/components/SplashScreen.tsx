@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AppIcon } from "@/components/AppIcon";
+import { SPLASH_ICON_CLASS } from "@/lib/appIcon";
 import { APP_NAME, APP_TAGLINE } from "@/lib/legal";
 import {
   getColorThemeVisual,
@@ -54,10 +55,7 @@ export function SplashScreen({
       style={{ backgroundColor: splashBg }}
     >
       <div className="animate-float px-6">
-        <AppIcon
-          priority
-          className="mx-auto h-auto w-[200px] object-contain sm:w-[228px]"
-        />
+        <AppIcon priority className={SPLASH_ICON_CLASS} />
       </div>
       <p className="mt-6 animate-fade-in px-4 text-center text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100">
         {APP_NAME}

@@ -1,16 +1,8 @@
-import type { Shift, ShiftType } from "@/lib/types";
+import { ALL_SHIFT_TYPES, type Shift, type ShiftType } from "@/lib/types";
 
 const SNAPSHOT_PREFIX = "__SNAPSHOT__";
 
-const SHIFT_TYPES: ShiftType[] = [
-  "day",
-  "night",
-  "overnight",
-  "rest",
-  "off",
-  "day_support",
-  "night_support",
-];
+const SHIFT_TYPES: ShiftType[] = ALL_SHIFT_TYPES;
 
 export interface ShiftSnapshotItem {
   date: string;

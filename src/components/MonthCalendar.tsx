@@ -123,7 +123,7 @@ export function MonthCalendar({
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [recentOpen, setRecentOpen] = useState(false);
   const [calendarLockH, setCalendarLockH] = useState<number | null>(null);
-  const [showHours, setShowHours] = useState(true);
+  const [showHours, setShowHours] = useState(false);
   const [showPay, setShowPay] = useState(true);
   const [hourlyRates, setHourlyRates] = useState<HourlyRates>(() => ({
     day: 10200,
@@ -283,6 +283,10 @@ export function MonthCalendar({
       "day",
       "night",
       "overnight",
+      "duty",
+      "evening",
+      "office",
+      "training",
       "day_support",
       "night_support",
     ];
@@ -845,7 +849,7 @@ export function MonthCalendar({
                     return (
                       <span
                         key={part.type}
-                        className="text-[11px] font-semibold tabular-nums leading-none sm:text-xs"
+                        className="max-w-full truncate text-[11px] font-semibold tabular-nums leading-none sm:text-xs"
                         style={{ color: visual.text }}
                       >
                         {part.label} {part.hours}

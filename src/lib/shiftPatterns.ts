@@ -1,4 +1,5 @@
 import type { AgencyTheme } from "./agencyTheme";
+import { parseCustomShiftPattern } from "./customShiftPattern";
 import type { Shift, ShiftType } from "./types";
 import {
   calcWorkHours,
@@ -99,6 +100,27 @@ export const SHIFT_PATTERNS: ShiftPatternDef[] = [
     rotation: ["day", "rest"],
   },
   {
+    id: "police_duty_3",
+    name: "당직제 (당-비-휴)",
+    hint: "당직 09:00~다음날 09:00 · 상황실·당직실 3일 주기",
+    agency: "police",
+    rotation: ["duty", "rest", "off"],
+  },
+  {
+    id: "police_duty_2",
+    name: "당직 격일제",
+    hint: "당직-비번 · 24시간",
+    agency: "police",
+    rotation: ["duty", "rest"],
+  },
+  {
+    id: "police_office_week",
+    name: "일근 (주5일)",
+    hint: "월~금 일근 09~18 · 토일 휴무 · 내근·행정",
+    agency: "police",
+    rotation: ["office", "office", "office", "office", "office", "off", "off"],
+  },
+  {
     id: "fire_3_2_duty_off",
     name: "3조 2교대 (당-비-휴)",
     hint: "당-비-휴 · 당 09:00~다음날 09:00 (24시간)",
@@ -146,6 +168,13 @@ export const SHIFT_PATTERNS: ShiftPatternDef[] = [
     rotation: ["overnight", "rest"],
   },
   {
+    id: "fire_office_week",
+    name: "일근 (주5일)",
+    hint: "월~금 09~18 · 토일 휴무 · 내근·행정",
+    agency: "fire",
+    rotation: ["office", "office", "office", "office", "office", "off", "off"],
+  },
+  {
     id: "general_2_2",
     name: "2조 2교대",
     hint: "주-야 · 07~19 / 19~07 (12시간) · 소규모 제조·물류",
@@ -181,6 +210,27 @@ export const SHIFT_PATTERNS: ShiftPatternDef[] = [
     rotation: ["day", "night", "overnight"],
   },
   {
+    id: "general_office_week",
+    name: "일근 (주5일)",
+    hint: "월~금 09~18 · 토일 휴무",
+    agency: "general",
+    rotation: ["office", "office", "office", "office", "office", "off", "off"],
+  },
+  {
+    id: "general_duty_2",
+    name: "당직 격일제",
+    hint: "당직-비번 · 24시간 · 시설·경비",
+    agency: "general",
+    rotation: ["duty", "rest"],
+  },
+  {
+    id: "general_duty_3",
+    name: "당직제 (당-비-휴)",
+    hint: "당직 09:00~다음날 09:00 · 3일 주기",
+    agency: "general",
+    rotation: ["duty", "rest", "off"],
+  },
+  {
     id: "manual",
     name: "직접 입력",
     hint: "패턴 자동채우기 없음 · 하루씩 등록",
@@ -201,18 +251,63 @@ export function patternsForAgency(agency: AgencyTheme): ShiftPatternDef[] {
   );
 }
 
+/** 지금 쓰는 직접 만든 유형을 맨 앞에 붙입니다. 기존 프리셋은 그대로입니다. */
+export function patternsIncludingCurrent(
+  patternId: string | null | undefined,
+  agency?: AgencyTheme | null,
+): ShiftPatternDef[] {
+  const current = getShiftPattern(patternId);
+  const listAgency: AgencyTheme =
+    current.agency === "fire" ||
+    current.agency === "general" ||
+    current.agency === "police"
+      ? current.agency
+      : (agency ?? "police");
+  const presets = patternsForAgency(listAgency);
+  const custom = patternId ? parseCustomShiftPattern(patternId) : null;
+  if (!custom) return presets;
+  return [
+    {
+      id: custom.id,
+      name: `내가 만든 · ${custom.name}`,
+      hint: custom.hint,
+      agency: custom.agency,
+      rotation: custom.rotation,
+    },
+    ...presets,
+  ];
+}
+
+export function fillableShiftPatterns(
+  patternId: string | null | undefined,
+  agency?: AgencyTheme | null,
+): ShiftPatternDef[] {
+  return patternsIncludingCurrent(patternId, agency).filter(
+    (p) => p.rotation.length > 0,
+  );
+}
+
 export function resolveShiftPatternId(
   value: string | null | undefined,
 ): ShiftPatternId {
   const found = SHIFT_PATTERNS.find((p) => p.id === value);
-  return found?.id ?? DEFAULT_SHIFT_PATTERN;
+  if (found) return found.id;
+  // 직접 만든 유형만 통과. 예전에 쓰던 프리셋 ID는 그대로 둠
+  if (value && parseCustomShiftPattern(value)) return value;
+  return DEFAULT_SHIFT_PATTERN;
 }
 
 export function getShiftPattern(
   id: string | null | undefined,
 ): ShiftPatternDef {
+  const custom = id ? parseCustomShiftPattern(id) : null;
+  if (custom) return custom;
   const resolved = resolveShiftPatternId(id);
-  return SHIFT_PATTERNS.find((p) => p.id === resolved) ?? SHIFT_PATTERNS[0]!;
+  return (
+    parseCustomShiftPattern(resolved) ??
+    SHIFT_PATTERNS.find((p) => p.id === resolved) ??
+    SHIFT_PATTERNS[0]!
+  );
 }
 
 /** 소방 패턴이거나, 직접입력+소방 직군이면 당/주/야 명칭 사용 */
@@ -336,10 +431,10 @@ export function getShiftTypeTimes(
     if (type === "night" || type === "night_support") {
       return { start: "18:00", end: "09:00" };
     }
-    if (type === "overnight") {
+    if (type === "overnight" || type === "duty") {
       return { start: "09:00", end: "09:00" };
     }
-    return null;
+    return SHIFT_DEFAULT_TIMES[type] ?? null;
   }
   if (isGeneral12hPattern(patternId)) {
     if (type === "day" || type === "day_support") {
@@ -348,19 +443,19 @@ export function getShiftTypeTimes(
     if (type === "night" || type === "night_support") {
       return { start: "19:00", end: "07:00" };
     }
-    return null;
+    return SHIFT_DEFAULT_TIMES[type] ?? null;
   }
   if (isGeneral8hPattern(patternId)) {
     if (type === "day" || type === "day_support") {
       return { start: "07:00", end: "15:00" };
     }
-    if (type === "night" || type === "night_support") {
+    if (type === "night" || type === "night_support" || type === "evening") {
       return { start: "15:00", end: "23:00" };
     }
     if (type === "overnight") {
       return { start: "23:00", end: "07:00" };
     }
-    return null;
+    return SHIFT_DEFAULT_TIMES[type] ?? null;
   }
   return SHIFT_DEFAULT_TIMES[type] ?? null;
 }
@@ -374,6 +469,7 @@ export function getShiftTypeHint(
   if (!times) {
     if (type === "rest") return usesFireShiftNames(patternId, agency) ? "휴식" : "비번";
     if (type === "off") return usesFireShiftNames(patternId, agency) ? "휴식" : "휴무";
+    if (type === "leave") return "연가·휴가";
     return "";
   }
   if (times.end <= times.start) {
@@ -433,20 +529,28 @@ const POLICE_TYPE_ORDER: ShiftType[] = [
   "day",
   "night",
   "overnight",
+  "duty",
+  "evening",
+  "office",
   "day_support",
   "night_support",
   "rest",
   "off",
+  "leave",
+  "training",
 ];
 
 const FIRE_TYPE_ORDER: ShiftType[] = [
   "overnight",
   "day",
   "night",
+  "office",
   "day_support",
   "night_support",
   "rest",
   "off",
+  "leave",
+  "training",
 ];
 
 /**
@@ -464,6 +568,7 @@ export function selectableShiftTypes(
   if (rotation.length === 0) return [...order];
 
   const allowed = new Set<ShiftType>(rotation);
+  // 주·야가 있는 유형에는 자원 근무를 기본으로 열어 둡니다
   allowed.add("day_support");
   allowed.add("night_support");
   return order.filter((t) => allowed.has(t));
